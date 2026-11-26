@@ -353,11 +353,23 @@ test('WordPress plugin: Yoast SEO scores, every page and article opened in the e
   assert.match(php, /return wait\(5000\);\s+\}\)\.then\(function \(\) \{\s+return until\(scored, 30000\)/);
   // A tab in the background does not use up the waits; a second try; the reason in the message
   assert.match(php, /spent \+= Math\.min\(now - last, 1000\);/);
-  assert.match(php, /return openAndSave\(items\[i\]\)\.catch\(function \(\) \{\s+return openAndSave\(items\[i\]\);/);
+  assert.match(php, /return openAndSave\(items\[i\], i\)\.catch\(function \(err\) \{\s+if \(err && err\.message === NO_FRAME\) throw err;\s+return openAndSave\(items\[i\], i\);/);
+  // The editor does the work itself and tells the page (nothing of it is read from outside); when the site forbids
+  // frames the editors are opened one after the other in the tab, which comes back to the page of the plugin
+  assert.match(php, /add_action\('admin_print_footer_scripts', __NAMESPACE__ \. '\\\\seo_editor_script', PHP_INT_MAX\);/);
+  assert.match(php, /wp_verify_nonce\(sanitize_text_field\(wp_unslash\(\$_GET\['esg_seo'\]\)\), PAGE\)/);
+  assert.match(php, /say\(\{ esgSeo: err \? 'failed' : 'saved'/);
+  assert.match(php, /if \(err && err\.message === NO_FRAME\) return inThisTab\(i\);/);
+  assert.match(php, /location\.replace\(\(cfg\.next \|\| cfg\.back\)/);
+  assert.match(php, /if \(cfg\.seoDone\) afterEditors\(\);/);
+  for (const m of php.matchAll(/<script>\s*(\(function \(\) \{[\s\S]*?\}\)\(\);)\s*<\/script>/g)) {
+    assert.doesNotThrow(() => new Function(m[1].replace(/<\?php echo wp_json_encode\(\$config\); \?>/, '{}')));
+  }
+  assert.equal([...php.matchAll(/<script>/g)].length, 2);
   assert.match(php, /getElementById\('yoast_wpseo_linkdex'\)/);
   assert.match(php, /dispatch\('core\/editor'\)\.savePost\(\)/);
   assert.match(php, /getElementById\('publish'\)/);
-  assert.ok(php.indexOf('return seoPass(r.seo);') < php.indexOf("return step('cleanup')"), 'the SEO pass runs before the plugin removes itself');
+  assert.ok(php.indexOf('return seoPass(r.seo);') < php.indexOf('return cleanup();'), 'the SEO pass runs before the plugin removes itself');
   // The admin script is valid JavaScript
   const js = /<script>\s*(\(function \(\) \{[\s\S]*?\}\)\(\);)\s*<\/script>/.exec(php)[1].replace(/<\?php echo wp_json_encode\(\$config\); \?>/, '{}');
   assert.doesNotThrow(() => new Function(js));

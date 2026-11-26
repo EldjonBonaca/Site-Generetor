@@ -60,6 +60,8 @@ register_uninstall_hook(__FILE__, __NAMESPACE__ . '\\uninstall');
 add_action('admin_init', __NAMESPACE__ . '\\redirect_after_activation');
 add_action('admin_menu', __NAMESPACE__ . '\\admin_menu');
 add_action('wp_ajax_' . PAGE, __NAMESPACE__ . '\\ajax_step');
+add_action('admin_init', __NAMESPACE__ . '\\seo_editor_headers', PHP_INT_MAX);
+add_action('admin_print_footer_scripts', __NAMESPACE__ . '\\seo_editor_script', PHP_INT_MAX);
 add_filter('plugin_action_links_' . plugin_basename(__FILE__), __NAMESPACE__ . '\\action_links');
 // Without Elementor Pro: header and footer of the site on every page (Hello Elementor theme)
 add_filter('hello_elementor_header_footer', __NAMESPACE__ . '\\theme_header_footer');
@@ -158,6 +160,7 @@ function render_page() {
 		'action' => PAGE,
 		'nonce' => wp_create_nonce(PAGE),
 		'autorun' => !$done && !empty($_GET['autorun']),
+		'seoDone' => empty($_GET['esg_seo_done']) ? null : seo_pass_result($state),
 		'ui' => $data['ui'],
 		'urls' => array('home' => home_url('/'), 'plugins' => admin_url('plugins.php'), 'dashboard' => admin_url()),
 	);
@@ -266,104 +269,120 @@ function render_page() {
 				})();
 			});
 		};
+		var NO_FRAME = 'editor not opened in a frame';
+		var STORE = 'esg-seo-log';
+		var seoUrl = function (item, i) {
+			return item.url + (item.url.indexOf('?') < 0 ? '?' : '&') + 'esg_seo=' + encodeURIComponent(cfg.nonce) + '&esg_i=' + i;
+		};
 		/**
-		 * One page or article opened in its WordPress editor (off screen): Yoast SEO analyzes it there (at
-		 * least 5 seconds, then until its score is set), then it is saved like a click on "Update", which
-		 * stores the scores (the green bullets of the lists of pages and articles).
+		 * One page or article opened in its WordPress editor (off screen). The editor itself does the work
+		 * (seo_editor_script: Yoast SEO analyzes, then the save, like a click on "Update", which stores the
+		 * scores) and tells this page when it is done, so nothing of the editor is read from here.
 		 */
-		var openAndSave = function (item) {
+		var openAndSave = function (item, i) {
 			return new Promise(function (resolve, reject) {
 				var frame = document.createElement('iframe');
 				frame.setAttribute('aria-hidden', 'true');
 				frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1280px;height:900px;border:0';
+				var ready = false;
 				var finish = function (err) {
 					clearTimeout(timer);
+					clearTimeout(readyTimer);
+					window.removeEventListener('message', heard);
 					frame.remove();
 					if (err) reject(err); else resolve();
 				};
-				// Last resort only (ten minutes): every wait below has its own limit
+				var heard = function (e) {
+					if (e.source !== frame.contentWindow || !e.data || !e.data.esgSeo) return;
+					if (e.data.esgSeo === 'ready') {
+						ready = true;
+						clearTimeout(readyTimer);
+					} else if (e.data.esgSeo === 'saved') finish();
+					else finish(new Error(e.data.reason || 'error'));
+				};
+				window.addEventListener('message', heard);
+				// Last resort only (ten minutes): every wait of the editor has its own limit
 				var timer = setTimeout(function () { finish(new Error('timeout')); }, 600000);
-				var opened = false;
+				// The editor says "ready" while it loads: silence means the site forbids its dashboard in a frame
+				var readyTimer = setTimeout(function () { if (!ready) finish(new Error(NO_FRAME)); }, 90000);
 				frame.addEventListener('load', function () {
-					if (opened) return;
-					opened = true;
-					var win;
-					var doc;
-					try {
-						win = frame.contentWindow;
-						doc = win.document;
-						if (!doc || !doc.body) throw new Error('empty');
-					} catch (e) {
-						// A security plugin or the server forbids pages of the dashboard inside a frame
-						return finish(new Error('editor not opened in a frame'));
-					}
-					var scored = function () {
-						var el = doc.getElementById('yoast_wpseo_linkdex');
-						return el && Number(el.value) > 0;
-					};
-					var blockEditor = function () {
-						var data = win.wp && win.wp.data;
-						var editor = data && data.select('core/editor');
-						return editor && data.dispatch('core/editor') && editor.getCurrentPostId && editor.getCurrentPostId() ? data : null;
-					};
-					// The editor is ready when its data is there (block editor) or its "Update" button (classic editor)
-					until(function () { return blockEditor() || doc.getElementById('publish'); }, 60000).catch(function () {
-						throw new Error('editor not found');
-					}).then(function () {
-						return wait(5000);
-					}).then(function () {
-						return until(scored, 30000).catch(function () {});
-					}).then(function () {
-						var data = blockEditor();
-						if (data) {
-							var editor = data.select('core/editor');
-							var saving = function () {
-								var boxes = data.select('core/edit-post');
-								return editor.isSavingPost() || !!(boxes && boxes.isSavingMetaBoxes && boxes.isSavingMetaBoxes());
-							};
-							return Promise.resolve(data.dispatch('core/editor').savePost()).then(function () {
-								return wait(1000);
-							}).then(function () {
-								return until(function () { return !saving(); }, 90000).catch(function () {
-									throw new Error('save not finished');
-								});
-							}).then(function () {
-								if (editor.didPostSaveRequestSucceed && editor.didPostSaveRequestFail && editor.didPostSaveRequestFail()) throw new Error('save refused');
-							});
-						}
-						// Classic editor: the form is sent by its "Update" button, the editor loads again when it is saved
-						var update = doc.getElementById('publish');
-						if (!update) throw new Error('editor not found');
-						return new Promise(function (saved) {
-							frame.addEventListener('load', function () { saved(); });
-							update.click();
-						});
-					}).then(function () { finish(); }, finish);
+					if (ready) return;
+					clearTimeout(readyTimer);
+					readyTimer = setTimeout(function () { if (!ready) finish(new Error(NO_FRAME)); }, 3000);
 				});
-				frame.src = item.url;
+				frame.src = seoUrl(item, i);
 				document.body.appendChild(frame);
 			});
+		};
+		var seoSummary = function (total, failedTitles) {
+			line(fmt(cfg.ui.seoPassDone, { n: total - failedTitles.length, total: total }), failedTitles.length ? 'warning' : 'success');
+			failedTitles.forEach(function (title) { line(fmt(cfg.ui.seoPassFailed, { title: title }), 'warning'); });
 		};
 		var seoPass = function (items) {
 			if (!items || !items.length) return Promise.resolve();
 			var status = line('');
-			var failed = 0;
+			var failed = [];
+			// The site forbids frames: the editors are opened one after the other in this tab, which comes back
+			// here at the end (the log is kept meanwhile)
+			var inThisTab = function (i) {
+				status.remove();
+				try {
+					sessionStorage.setItem(STORE, JSON.stringify({ log: log.innerHTML, links: document.getElementById('esg-links').innerHTML }));
+				} catch (e) {}
+				location.href = seoUrl(items[i], i) + (failed.length ? '&esg_failed=' + failed.join(',') : '');
+				return new Promise(function () {});
+			};
 			var next = function (i) {
 				if (i >= items.length) {
-					status.textContent = fmt(cfg.ui.seoPassDone, { n: items.length - failed, total: items.length });
-					status.className = failed ? 'esg-warning' : 'esg-success';
+					status.remove();
+					seoSummary(items.length, failed.map(function (k) { return items[k].title; }));
 					return Promise.resolve();
 				}
 				status.textContent = fmt(cfg.ui.seoPass, { done: i + 1, total: items.length, title: items[i].title });
 				// A second try before giving up: the first editor opened after the import is often the slow one
-				return openAndSave(items[i]).catch(function () {
-					return openAndSave(items[i]);
-				}).catch(function (err) {
-					failed++;
-					line(fmt(cfg.ui.seoPassFailed, { title: items[i].title }) + ' (' + ((err && err.message) || 'error') + ')', 'warning');
-				}).then(function () { return next(i + 1); });
+				return openAndSave(items[i], i).catch(function (err) {
+					if (err && err.message === NO_FRAME) throw err;
+					return openAndSave(items[i], i);
+				}).then(function () {
+					return next(i + 1);
+				}, function (err) {
+					if (err && err.message === NO_FRAME) return inThisTab(i);
+					failed.push(i);
+					return next(i + 1);
+				});
 			};
 			return next(0);
+		};
+		// The site does not need this plugin any more: it removes itself (or asks to be removed)
+		var cleanup = function () {
+			var cleaning = line(cfg.ui.cleaning);
+			return step('cleanup').catch(function () {
+				return { status: 'manual', message: cfg.ui.removeManual };
+			}).then(function (c) {
+				cleaning.textContent = c.message;
+				cleaning.className = c.status === 'removed' ? 'esg-success' : 'esg-warning';
+				if (c.status === 'removed' || c.status === 'deactivated') button.style.display = 'none';
+				popup(c);
+			});
+		};
+		// Back from the editors opened in this tab: the log again, the result, then the end of the run
+		var afterEditors = function () {
+			button.disabled = true;
+			try {
+				var kept = JSON.parse(sessionStorage.getItem(STORE) || 'null');
+				sessionStorage.removeItem(STORE);
+				if (kept) {
+					log.innerHTML = kept.log;
+					document.getElementById('esg-links').innerHTML = kept.links;
+				}
+				history.replaceState(null, '', location.href.replace(/&esg_seo_done=1(&esg_failed=[0-9,]*)?/, ''));
+			} catch (e) {}
+			seoSummary(cfg.seoDone.total, cfg.seoDone.failed);
+			return cleanup().catch(function (e) {
+				line(fmt(cfg.ui.failed, { message: e.message }), 'error');
+			}).then(function () {
+				button.disabled = false;
+			});
 		};
 		var run = function () {
 			button.disabled = true;
@@ -390,16 +409,7 @@ function render_page() {
 				// Yoast SEO computes its scores in the editor: every page and article is opened and saved there
 				return seoPass(r.seo);
 			}).then(function () {
-				// The site does not need this plugin any more: it removes itself (or asks to be removed)
-				var cleaning = line(cfg.ui.cleaning);
-				return step('cleanup').catch(function () {
-					return { status: 'manual', message: cfg.ui.removeManual };
-				}).then(function (c) {
-					cleaning.textContent = c.message;
-					cleaning.className = c.status === 'removed' ? 'esg-success' : 'esg-warning';
-					if (c.status === 'removed' || c.status === 'deactivated') button.style.display = 'none';
-					popup(c);
-				});
+				return cleanup();
 			}).catch(function (e) {
 				line(fmt(cfg.ui.failed, { message: e.message }), 'error');
 			}).then(function () {
@@ -437,7 +447,8 @@ function render_page() {
 			document.body.appendChild(box);
 		};
 		button.addEventListener('click', run);
-		if (cfg.autorun) run();
+		if (cfg.seoDone) afterEditors();
+		else if (cfg.autorun) run();
 	})();
 	</script>
 	<?php
@@ -473,6 +484,152 @@ function seo_pass_items(array $state) {
 		}
 	}
 	return $items;
+}
+
+/** Result of the editors opened one after the other in the tab: how many, and the titles of the ones not saved. */
+function seo_pass_result(array $state) {
+	$items = seo_pass_items($state);
+	$failed = array();
+	$given = isset($_GET['esg_failed']) ? explode(',', preg_replace('/[^0-9,]/', '', (string) wp_unslash($_GET['esg_failed']))) : array();
+	foreach (array_unique($given) as $i) {
+		if ($i !== '' && isset($items[(int) $i])) {
+			$failed[] = $items[(int) $i]['title'];
+		}
+	}
+	return array('total' => count($items), 'failed' => $failed);
+}
+
+/** An editor opened by the page of this plugin for the Yoast SEO scores (its address carries the nonce of the page). */
+function seo_editor_request() {
+	global $pagenow;
+	if ($pagenow !== 'post.php' || empty($_GET['esg_seo']) || !current_user_can('manage_options')) {
+		return false;
+	}
+	return (bool) wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['esg_seo'])), PAGE);
+}
+
+/** That editor may be shown in the frame of the page of this plugin, also when a security plugin forbids frames. */
+function seo_editor_headers() {
+	if (!seo_editor_request() || headers_sent()) {
+		return;
+	}
+	header_remove('X-Frame-Options');
+	foreach (headers_list() as $header) {
+		if (stripos($header, 'Content-Security-Policy:') === 0 && stripos($header, 'frame-ancestors') !== false) {
+			header_remove('Content-Security-Policy');
+		}
+	}
+}
+
+/**
+ * The work in that editor: Yoast SEO analyzes the text (at least 5 seconds, then until its score is set), then
+ * the page is saved like a click on "Update", which stores the scores (the green bullets of the lists). In a
+ * frame the result is told to the page of this plugin; alone in the tab the next editor is opened, and after
+ * the last one the page of this plugin.
+ */
+function seo_editor_script() {
+	if (!seo_editor_request()) {
+		return;
+	}
+	$nonce = sanitize_text_field(wp_unslash($_GET['esg_seo']));
+	$items = seo_pass_items(state());
+	$i = isset($_GET['esg_i']) ? absint($_GET['esg_i']) : 0;
+	$config = array(
+		'i' => $i,
+		'failed' => isset($_GET['esg_failed']) ? preg_replace('/[^0-9,]/', '', (string) wp_unslash($_GET['esg_failed'])) : '',
+		'next' => isset($items[$i + 1]) ? add_query_arg(array('esg_seo' => $nonce, 'esg_i' => $i + 1), $items[$i + 1]['url']) : '',
+		'back' => admin_url('tools.php?page=' . PAGE . '&esg_seo_done=1'),
+		'label' => t('seoPass', array('done' => $i + 1, 'total' => count($items), 'title' => isset($items[$i]) ? $items[$i]['title'] : '')),
+	);
+	?>
+	<script>
+	(function () {
+		var cfg = <?php echo wp_json_encode($config); ?>;
+		var framed = window.parent !== window;
+		var say = function (message) {
+			try { window.parent.postMessage(message, '*'); } catch (e) {}
+		};
+		if (framed) {
+			say({ esgSeo: 'ready' });
+		} else {
+			// Nobody clicks here: the editor never asks to confirm leaving the page
+			window.addEventListener('beforeunload', function (e) { e.stopImmediatePropagation(); }, true);
+			var banner = document.createElement('div');
+			banner.textContent = cfg.label;
+			banner.style.cssText = 'position:fixed;inset:0;z-index:1000000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(255,255,255,.94);font-size:18px;font-weight:600;text-align:center;color:#1d2327';
+			(document.body || document.documentElement).appendChild(banner);
+		}
+		var wait = function (ms) {
+			return new Promise(function (resolve) { setTimeout(resolve, ms); });
+		};
+		// The time is counted in steps of at most one second: a browser slows the timers of a tab left in the
+		// background (down to one a minute), and that is not the editor being slow
+		var until = function (test, timeout, reason) {
+			var last = Date.now();
+			var spent = 0;
+			return new Promise(function (resolve, reject) {
+				(function tick() {
+					var ok = false;
+					try { ok = test(); } catch (e) { ok = false; }
+					if (ok) return resolve();
+					var now = Date.now();
+					spent += Math.min(now - last, 1000);
+					last = now;
+					if (spent > timeout) return reject(new Error(reason || 'timeout'));
+					setTimeout(tick, 500);
+				})();
+			});
+		};
+		var scored = function () {
+			var el = document.getElementById('yoast_wpseo_linkdex');
+			return el && Number(el.value) > 0;
+		};
+		var blockEditor = function () {
+			var data = window.wp && window.wp.data;
+			var editor = data && data.select('core/editor');
+			return editor && data.dispatch('core/editor') && editor.getCurrentPostId && editor.getCurrentPostId() ? data : null;
+		};
+		var save = function () {
+			var data = blockEditor();
+			if (data) {
+				var editor = data.select('core/editor');
+				var saving = function () {
+					var boxes = data.select('core/edit-post');
+					return editor.isSavingPost() || !!(boxes && boxes.isSavingMetaBoxes && boxes.isSavingMetaBoxes());
+				};
+				return Promise.resolve(data.dispatch('core/editor').savePost()).then(function () {
+					return wait(1000);
+				}).then(function () {
+					return until(function () { return !saving(); }, 90000, 'save not finished');
+				}).then(function () {
+					if (editor.didPostSaveRequestFail && editor.didPostSaveRequestFail()) throw new Error('save refused');
+				});
+			}
+			// Classic editor: its form is sent like a click on "Update"
+			var form = document.getElementById('post');
+			if (!form) throw new Error('editor not found');
+			if (window.tinyMCE && window.tinyMCE.triggerSave) window.tinyMCE.triggerSave();
+			var body = new FormData(form);
+			body.append('save', '1');
+			return fetch(new URL(form.getAttribute('action') || 'post.php', location.href).href, { method: 'POST', body: body, credentials: 'same-origin' }).then(function (res) {
+				if (!res.ok) throw new Error('save refused');
+			});
+		};
+		var end = function (err) {
+			if (framed) return say({ esgSeo: err ? 'failed' : 'saved', reason: err ? err.message : '' });
+			var failed = cfg.failed ? cfg.failed.split(',') : [];
+			if (err) failed.push(cfg.i);
+			location.replace((cfg.next || cfg.back) + (failed.length ? '&esg_failed=' + failed.join(',') : ''));
+		};
+		// The editor is ready when its data is there (block editor) or its "Update" button (classic editor)
+		until(function () { return blockEditor() || document.getElementById('publish'); }, 60000, 'editor not found').then(function () {
+			return wait(5000);
+		}).then(function () {
+			return until(scored, 30000).catch(function () {});
+		}).then(save).then(function () { end(); }, end);
+	})();
+	</script>
+	<?php
 }
 
 function render_links(array $links) {
