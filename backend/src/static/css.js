@@ -300,7 +300,7 @@ const WIDGET_CSS = {
   'navigation-menu'(sheet, sel, s) {
     const link = `${sel} .hfe-nav-menu a.hfe-menu-item`;
     // A menu shown as a list: one link per line, no panel on phones
-    if (s.layout === 'vertical') {
+    if (s.layout === 'vertical' || (s.esg_menu && s.dropdown === 'none')) {
       sheet.add(link, { color: color(s, 'color_menu_item'), padding: `${unit(s.padding_vertical_menu_item) || '6px'} ${unit(s.padding_horizontal_menu_item) || '0px'}` });
       sheet.add(`${link}:hover,${sel} .hfe-nav-menu .current-menu-item>a.hfe-menu-item`, { color: color(s, 'color_menu_item_hover') });
       typography(sheet, link, s, 'menu_');

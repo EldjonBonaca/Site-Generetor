@@ -39,7 +39,7 @@ export const TEMPLATE_IMAGE = 'https://template.invalid/placeholder.jpg';
  * Version of the generated structure. Field ids depend on it: a generation made with another
  * version cannot be exported (exporter.js), it has to be generated again.
  */
-export const BUILDER_VERSION = 19;
+export const BUILDER_VERSION = 20;
 
 export const DOC_ROLES = ['home', 'about', 'services', 'gallery', 'contact', 'single_post', 'header', 'footer'];
 
@@ -616,6 +616,13 @@ function menuList(b, site, role, o = {}) {
   });
 }
 
+/** A menu of the site on one line, centered, wrapping on phones (the centered footer). o: { color, hover, size } */
+function menuRow(b, site, role, o = {}) {
+  const el = menuList(b, site, role, { ...o, gap: 4, css: 'esg-menu-row' });
+  Object.assign(el.settings, { layout: 'horizontal', navmenu_align: 'center', menu_space_between: px(0) });
+  return el;
+}
+
 /**
  * The services of the site: the articles themselves, read by the posts widget (UAE Basic Posts), so a
  * service added or renamed in WordPress shows up by itself. The card follows the services layout and the
@@ -625,9 +632,10 @@ function postsGrid(b, o = {}) {
   const { c, ink, fonts, st } = b;
   const layout = b.spec.layout.services;
   const overlay = layout === 'overlay';
-  const bare = layout === 'list' || layout === 'framed';
+  const bare = layout === 'list' || layout === 'framed' || layout === 'plain';
   const one = layout === 'list';
-  const columns = one ? 1 : Math.min(3, Math.max(1, o.columns || 3));
+  // "duo": two large cards per row
+  const columns = one ? 1 : layout === 'duo' ? Math.min(2, Math.max(1, o.columns || 2)) : Math.min(3, Math.max(1, o.columns || 3));
   const look = st.cards;
   const cardBg = overlay ? c.dark : look === 'tinted' ? (o.on === 'alt' ? ink.card : ink.tint) : ink.card;
   const radius = bare ? 0 : overlay ? b.imgRadius : Math.min(b.radius + 4, 24);
@@ -656,7 +664,7 @@ function postsGrid(b, o = {}) {
     card_background_background: 'classic',
     card_background_color: cardBg,
     card_border_radius: corners(radius),
-    card_padding: layout === 'framed' ? sides(24, 24, 24, 24) : bare || layout === 'compact' ? sides(0, 0, 0, 0) : overlay ? sides(30, 30, 30, 30) : sides(24, 26, 26, 26),
+    card_padding: layout === 'framed' ? sides(24, 24, 24, 24) : layout === 'plain' ? sides(18, 0, 0, 0) : layout === 'duo' ? sides(30, 32, 32, 32) : bare || layout === 'compact' ? sides(0, 0, 0, 0) : overlay ? sides(30, 30, 30, 30) : sides(24, 26, 26, 26),
     ...(bare || overlay
       ? {}
       : look === 'shadow'
@@ -668,7 +676,7 @@ function postsGrid(b, o = {}) {
             : {}),
     title_color: overlay ? '#FFFFFF' : ink.heading,
     title_hover_color: overlay ? c.secondary : ink.kicker,
-    ...b.typo('title_', fonts.heading, one ? 28 : layout === 'compact' ? 19 : 21, b.spec.style.headingWeight, { title_typography_line_height: px(1.25, 'em') }),
+    ...b.typo('title_', fonts.heading, one ? 28 : layout === 'compact' ? 19 : layout === 'duo' ? 26 : layout === 'plain' ? 22 : 21, b.spec.style.headingWeight, { title_typography_line_height: px(1.25, 'em') }),
     title_spacing: px(10),
     excerpt_color: overlay ? 'rgba(255,255,255,0.86)' : ink.text,
     ...b.typo('excerpt_', fonts.body, layout === 'compact' ? 14 : 15, '400', { excerpt_typography_line_height: px(1.65, 'em') }),
@@ -706,7 +714,7 @@ const NATURAL_SURFACE = {
   about: () => 'bg',
   features: (l) => (l.features === 'cards' ? 'band' : l.features === 'icons' || l.features === 'center' ? 'alt' : 'bg'),
   cta: (l) => (['split', 'photo-split', 'minimal'].includes(l.cta) ? 'bg' : 'band'),
-  services: (l) => (l.services === 'boxed' || l.services === 'framed' ? 'alt' : 'bg'),
+  services: (l) => (l.services === 'boxed' || l.services === 'framed' || l.services === 'duo' ? 'alt' : 'bg'),
   gallery: () => 'bg',
   reviews: (l) => (l.testimonials === 'band' ? 'band' : l.testimonials === 'cards' ? 'alt' : 'bg'),
   stats: (l) => (l.stats === 'band' ? 'band' : l.stats === 'cards' ? 'alt' : 'bg'),
@@ -1346,7 +1354,8 @@ function aboutTeaser(b, site) {
 function featuredServices(b, site) {
   const { copy, layout } = b.spec;
   if (!site.services.length) return null;
-  const shown = site.services.slice(0, 3);
+  // Three featured services; in pairs ("duo") two or four, so no card stays alone on its row
+  const shown = site.services.slice(0, layout.services === 'duo' ? (site.services.length >= 4 ? 4 : Math.min(2, site.services.length)) : 3);
   const natural = NATURAL_SURFACE.services(layout);
   const left = b.st.align === 'left' || b.st.titles === 'bar';
   return b.section(
@@ -2093,6 +2102,8 @@ function menuCss(b) {
 .esg-menu-arrows li.menu-item{--esg-i:${icon(MENU_ICONS.arrow)}}
 .esg-menu-arrows li.menu-item::before{flex-basis:.95em;width:.95em;height:.95em;margin:calc(10px + .28em) .4em 0 -.25em}
 .esg-menu-arrows li.menu-item+li.menu-item{border-top:1px solid ${b.ink.border}}
+.esg-menu-row .hfe-nav-menu,.esg-menu-row ul.menu{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 30px}
+.esg-menu-row li.menu-item>a{flex:0 1 auto}
 `;
 }
 
@@ -2111,6 +2122,14 @@ function postsCss(b) {
     still: '',
   }[b.st.hover] ?? '.esg-posts .hfe-post-card:hover{transform:translateY(-6px)}';
   const layouts = {
+    duo: `.esg-posts-duo .hfe-post-image img{height:320px}
+@media (max-width:767px){.esg-posts-duo .hfe-post-image img{height:230px}}`,
+    plain: `.esg-posts-plain .hfe-post-card{overflow:visible;background:transparent!important}
+.esg-posts-plain .hfe-post-card:hover{transform:none;box-shadow:none!important}
+.esg-posts-plain .hfe-post-image{border-radius:${b.imgRadius}px}
+.esg-posts-plain .hfe-post-image img{height:260px}
+.esg-posts-plain .hfe-post-title a{background:linear-gradient(currentColor,currentColor) 0 100%/0 2px no-repeat;transition:background-size .35s,color .3s;padding-bottom:3px}
+.esg-posts-plain .hfe-post-card:hover .hfe-post-title a{background-size:100% 2px}`,
     overlay: `.esg-posts-overlay .hfe-post-card{min-height:380px;justify-content:flex-end}
 .esg-posts-overlay .hfe-post-image{position:absolute;inset:0}
 .esg-posts-overlay .hfe-post-image a,.esg-posts-overlay .hfe-post-image img{height:100%}
@@ -2304,6 +2323,7 @@ function headerCss(b) {
 .esg-header .esg-hd-nav{flex:1 1 auto!important;width:auto!important;min-width:0}
 .esg-ft-brand .elementor-widget-image img,.esg-ft-brand .hfe-site-logo img{max-width:100%;max-height:130px;object-fit:contain;object-position:left center}
 .hfe-site-logo img{height:auto}
+.esg-ft-center .elementor-widget-image img,.esg-ft-center .hfe-site-logo img{object-position:center}
 .esg-nav .hfe-nav-menu__layout-horizontal .hfe-nav-menu{flex-wrap:nowrap}
 .esg-nav a.hfe-menu-item{white-space:nowrap}
 @media (max-width:1024px){
@@ -2451,6 +2471,33 @@ function footer(b, site) {
   ];
   if (site.services.length) cols.push(b.box([...colTitle(b.L.services), list('services')], { width: 20, gap: 12 }));
   cols.push(b.box([...colTitle(b.L.contacts), list('contacts')], { width: 20, gap: 12 }));
+  const footerLayout = b.spec.layout.footerLayout;
+  const padY = Math.round(b.pad * 0.8);
+  let main = b.section(cols, { row: true, ...style, align: 'flex-start', padY });
+  // "centered": the logo, the pages on one line and the contacts on one line, all centered
+  if (footerLayout === 'centered') {
+    main = b.section(
+      [
+        b.box([brand(b, site, { color: titleColor, width: 240, mobileWidth: 200, size: 'large', align: 'center' }), ...social], { gap: 20, align: 'center', css: 'esg-ft-brand esg-ft-center' }),
+        menuRow(b, site, 'main', { color: titleColor, hover, size: 16, weight: '600' }),
+        ...(site.services.length ? [menuRow(b, site, 'services', { color, hover, size: 15 })] : []),
+        menuRow(b, site, 'contacts', { color, hover, size: 15 }),
+      ],
+      { ...style, align: 'center', gap: 26, padY }
+    );
+  }
+  // "split": the brand and the contacts on the left, the menus of pages and services on the right
+  if (footerLayout === 'split') {
+    const menus = [b.box([...colTitle(b.L.links), list('main')], { width: 46, tablet: 46, mobile: 100, gap: 12 })];
+    if (site.services.length) menus.push(b.box([...colTitle(b.L.services), list('services')], { width: 46, tablet: 46, mobile: 100, gap: 12 }));
+    main = b.section(
+      [
+        b.box([brand(b, site, { color: titleColor, width: 260, mobileWidth: 220, size: 'large' }), list('contacts'), ...social], { width: 42, tablet: 100, gap: 24, css: 'esg-ft-brand' }),
+        b.box(menus, { width: 46, tablet: 100, row: true, gap: 28, align: 'flex-start', justify: 'space-between' }),
+      ],
+      { row: true, ...style, align: 'flex-start', padY }
+    );
+  }
   // "wordmark" decor: the business name huge and faint across the bottom of the footer, cropped at the edges
   const wordmark = [];
   if (b.st.decor === 'wordmark') {
@@ -2479,7 +2526,7 @@ function footer(b, site) {
   }
   return [
     ...invite,
-    b.section(cols, { row: true, ...style, align: 'flex-start', padY: Math.round(b.pad * 0.8) }),
+    main,
     ...wordmark,
     b.section([b.text(`<p>${site.copyright}${LEGAL_LINKS}</p>`, { align: 'center', size: 14, color, fixed: true })], {
       ...(variant === 'brand' ? { bg: b.c.dark } : style),

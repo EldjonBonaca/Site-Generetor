@@ -395,7 +395,7 @@ function varyOrder(order, existing) {
  */
 export const DECISION_WEIGHTS = {
   style: { theme: 3, fill: 2, rhythm: 2, cards: 1.5, images: 1.5, highlight: 1.5, decor: 1.5, photoTone: 2, photoRatio: 1, signature: 1.5, scale: 1, titles: 1, align: 1, buttons: 1, titleCase: 1, spacing: 1, kicker: 0.6, motion: 0.6, hover: 0.6, edges: 0.6, headingWeight: 0.5, uppercase: 0.4 },
-  layout: { hero: 3, heroButtons: 1, heroHeight: 1.5, heroPhrases: 1, header: 2, subheader: 2, services: 2, about: 1.5, features: 1.5, featureCount: 1, testimonials: 1.5, footer: 1, footerCta: 1, divider: 1, cta: 1, stats: 1, process: 1, highlights: 0.8, contact: 0.7, faq: 0.7, homeGallery: 1.5, gallery: 0.2 },
+  layout: { hero: 3, heroButtons: 1, heroHeight: 1.5, heroPhrases: 1, header: 2, subheader: 2, services: 2, about: 1.5, features: 1.5, featureCount: 1, testimonials: 1.5, footer: 1, footerCta: 1, footerLayout: 1.5, divider: 1, cta: 1, stats: 1, process: 1, highlights: 0.8, contact: 0.7, faq: 0.7, homeGallery: 1.5, gallery: 0.2 },
 };
 /** Layouts of optional Home sections: they only make two templates differ when both have the section. */
 const OPTIONAL_LAYOUTS = ['cta', 'stats', 'process', 'highlights', 'faq'];
@@ -421,8 +421,38 @@ const PENALTY = {
   // The same first screen as a template of another category
   sameFirstScreenLibrary: 5000,
   // Two neighbouring Home blocks of the same form (as much as changing the hero layout)
-  repeatedBlock: 3000,
+  repeatedBlock: 3e4,
+  // A main block in the form another template of the category already has, while a form is still free (less than
+  // two neighbouring blocks of the same form: a page that reads well comes first)
+  usedBlock: 2500,
 };
+/** The blocks whose form a visitor notices first: each template of a category takes a form of them not used yet. */
+const MAIN_BLOCKS = ['services', 'features', 'about', 'testimonials', 'homeGallery', 'footerLayout', 'header', 'cta'];
+
+/**
+ * Layouts every simple and modern direction may use: all the tidy forms of each block, so the templates of
+ * a category can differ in every block. The direction keeps its character through its look (fonts, buttons,
+ * cards, corners, alignment, spacing), not through a short list of layouts.
+ */
+const SIMPLE_LAYOUTS = {
+  header: ['classic', 'topbar', 'centered', 'split'],
+  hero: ['left', 'split', 'center', 'card', 'color', 'bento', 'mesh', 'editorial', 'bottom'],
+  about: ['image-left', 'image-right', 'wide', 'badge', 'collage', 'triptych', 'stacked', 'sandwich'],
+  features: ['icons', 'cards', 'list', 'bento', 'split', 'center'],
+  cta: ['banner', 'split', 'phone', 'photo-split', 'minimal', 'card'],
+  services: ['cards', 'overlay', 'list', 'compact', 'framed', 'duo', 'plain'],
+  testimonials: ['cards', 'minimal', 'quote', 'side'],
+  homeGallery: ['carousel', 'mosaic', 'strip', 'masonry'],
+  footer: ['dark', 'light', 'brand'],
+  footerLayout: ['columns', 'centered', 'split'],
+  footerCta: ['none', 'large'],
+  stats: ['band', 'inline', 'cards'],
+  process: ['cards', 'timeline', 'vertical'],
+  contact: ['split', 'stacked', 'panel'],
+  faq: ['accordion', 'cards'],
+  subheader: ['photo', 'plain', 'split'],
+};
+for (const d of DIRECTIONS) if (SIMPLE_MODERN.includes(d.id)) Object.assign(d.layout, SIMPLE_LAYOUTS);
 
 /**
  * Concrete design decisions of a new template in `direction`, as different as possible from the
@@ -486,6 +516,10 @@ export function designPlan(direction, existing, rng = Math.random, profile = nul
   // Hero layouts of the direction no template of the category has yet
   const heroes = choices.find((ch) => ch.key === 'hero').values;
   const freeHero = heroes.some((v) => !existing.some((s) => s.layout?.hero === v));
+  // Main blocks of the candidate in a form another template of the category has, while the direction has a free one
+  const blockChoices = choices.filter((ch) => ch.group === 'layout' && MAIN_BLOCKS.includes(ch.key));
+  const freeForms = new Map(blockChoices.map((ch) => [ch.key, ch.values.some((v) => !existing.some((s) => s.layout?.[ch.key] === v))]));
+  const usedBlocks = (cand) => blockChoices.filter((ch) => freeForms.get(ch.key) && existing.some((s) => s.layout?.[ch.key] === cand.layout[ch.key])).length;
   // Choices the industry analysis prefers (industry.js), when the direction allows them: a bonus
   // smaller than one unit of distance, so the templates of the category stay different
   const prefer = profile?.prefer || {};
@@ -496,6 +530,7 @@ export function designPlan(direction, existing, rng = Math.random, profile = nul
     const mean = distances.length ? distances.reduce((a, b) => a + b, 0) / distances.length : 0;
     const rarity = choices.reduce((sum, ch) => sum - ch.weight * rarityOf(ch, cand[ch.group][ch.key]), 0);
     const penalty =
+      usedBlocks(cand) * PENALTY.usedBlock +
       (freeHero && others.some((o) => o.spec.layout?.hero === cand.layout.hero) ? PENALTY.usedHero : 0) +
       (others.some((o) => o.screen === cand.screen) ? PENALTY.sameFirstScreen : 0) +
       (others.some((o) => shapeDistance(o.shape, cand.shape) === 0) ? PENALTY.sameShape : 0) +

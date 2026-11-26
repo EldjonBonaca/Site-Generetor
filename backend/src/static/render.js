@@ -129,7 +129,8 @@ const WIDGETS = {
   'navigation-menu': (s, el, R) => {
     const item = (m) => `<li class="menu-item${m.cls ? ` ${attr(m.cls)}` : ''}${m.url === R.current ? ' current-menu-item' : ''}"><a class="hfe-menu-item" href="${attr(m.url)}"${m.url === R.current ? ' aria-current="page"' : ''}${/^https?:/.test(m.url) ? ' target="_blank" rel="noopener"' : ''}>${esc(m.title)}</a></li>`;
     // A menu of the site shown as a list (footer columns, article sidebar): the pages, the services or the contacts
-    if (s.layout === 'vertical') {
+    // (on one line in the centered footer: the same list, laid out by the CSS of the template)
+    if (s.layout === 'vertical' || (s.esg_menu && s.dropdown === 'none')) {
       const items = (s.esg_menu && s.esg_menu !== 'main' ? R.menus?.[s.esg_menu] : R.menu) || [];
       return items.length ? `<nav class="hfe-nav-menu__layout-vertical"><ul class="hfe-nav-menu">${items.map(item).join('')}</ul></nav>` : '';
     }

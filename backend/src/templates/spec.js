@@ -52,7 +52,8 @@ export const LAYOUTS = {
   // "minimal": the invitation large on the page color between two thin lines; "card": a light card on a photo band
   cta: ['banner', 'split', 'phone', 'photo-split', 'minimal', 'card'],
   // "compact": a small square photo beside number, title and text; "framed": a tall photo, the texts in a card overlapping it
-  services: ['cards', 'boxed', 'overlay', 'list', 'compact', 'framed'],
+  // "duo": two large cards per row; "plain": no card, a rounded photo with the title and text under it
+  services: ['cards', 'boxed', 'overlay', 'list', 'compact', 'framed', 'duo', 'plain'],
   // "side": the title and large stars on the left, the reviews one under the other on the right
   testimonials: ['cards', 'minimal', 'band', 'quote', 'side'],
   // Photos of the Home page: a carousel, one large photo + four small ("mosaic"), a strip across the
@@ -63,6 +64,9 @@ export const LAYOUTS = {
   footer: ['dark', 'light', 'brand'],
   // Top of the footer: nothing more, or a large invitation to get in touch with the phone number and a button
   footerCta: ['none', 'large'],
+  // Footer: four columns; everything centered (logo, pages on one line, contacts on one line); or the brand and
+  // the contacts on the left with the menus on the right
+  footerLayout: ['columns', 'centered', 'split'],
   gallery: ['3', '4'],
   // Bottom edge of the hero and the banners (Elementor shape dividers; "none": straight)
   divider: ['curve', 'tilt', 'waves', 'none', 'curve-asymmetrical', 'opacity-tilt', 'wave-brush', 'mountains', 'triangle', 'arrow', 'zigzag'],

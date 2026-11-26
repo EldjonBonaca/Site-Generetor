@@ -822,4 +822,10 @@ export default {
   "A Google Maps link is read by the downloader on this computer, which is not running. Start it (in its folder: \"Avvia downloader.bat\"), wait until it says it is running, then press Search again.": "Un link di Google Maps viene letto dal downloader su questo computer, che non è avviato. Avvialo (nella sua cartella: \"Avvia downloader.bat\"), aspetta che indichi di essere in esecuzione, poi premi di nuovo Cerca.",
   "1. Open the folder of insta-downloader and double click \"Avvia downloader.bat\" (a black window stays open). 2. Press \"Check\" here. If the browser asks whether this site may reach programs on your computer, allow it.": "1. Apri la cartella di insta-downloader e fai doppio clic su \"Avvia downloader.bat\" (resta aperta una finestra nera). 2. Premi \"Verifica\" qui. Se il browser chiede se questo sito può raggiungere i programmi sul tuo computer, consenti.",
   "Open the downloader in a new tab to see if it is running": "Apri il downloader in una nuova scheda per vedere se è avviato",
+  "Two large cards per row": "Due card grandi per riga",
+  "Photo with title and text, no card": "Foto con titolo e testo, senza card",
+  "Four columns": "Quattro colonne",
+  "Centered: logo, pages and contacts on lines": "Centrato: logo, pagine e contatti in righe",
+  "Brand and contacts left, menus right": "Marchio e contatti a sinistra, menu a destra",
+  "Footer layout": "Disposizione del footer",
 };

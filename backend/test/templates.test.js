@@ -1321,3 +1321,43 @@ test('new templates are simple and modern, and each one of a category differs fr
     library.push(...saved);
   }
 });
+
+test('templates of a category differ block by block: new forms of services and footer, no main block in a form already taken', async () => {
+  const { designPlan, pickDirection } = await import('../src/templates/directions.js');
+  const { repeatedBlocks, homeShape } = await import('../src/templates/similarity.js');
+  // Seven templates of one category (seeded): every one its own hero and services, nearly every other block too
+  for (const start of [3, 11, 29]) {
+    let seed = start;
+    const rng = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const saved = [];
+    for (let i = 0; i < 7; i++) {
+      const direction = pickDirection(saved, { rng, suitable: simpleDirections(null), only: true });
+      const plan = designPlan(direction, saved, rng);
+      saved.push({ direction: direction.id, style: { ...plan.style, fonts: plan.fonts }, layout: plan.layout, sections: plan.sections });
+    }
+    const distinct = (key) => new Set(saved.map((x) => x.layout[key])).size;
+    assert.equal(distinct('hero'), 7, 'seed ' + start + ': seven heroes');
+    assert.ok(distinct('services') >= 6, 'seed ' + start + ': services in ' + distinct('services') + ' forms');
+    assert.ok(distinct('features') >= 5 && distinct('about') >= 6, 'seed ' + start + ': features ' + distinct('features') + ', about ' + distinct('about'));
+    assert.equal(distinct('footerLayout'), 3, 'seed ' + start + ': the three footer layouts');
+    assert.equal(saved.reduce((n, x) => n + repeatedBlocks(homeShape(x)), 0), 0, 'seed ' + start + ': no two neighbouring blocks of the same form');
+  }
+
+  // The new forms as documents
+  const json = (x) => JSON.stringify(x);
+  const sections = ['about', 'features', 'cta', 'services', 'gallery', 'reviews'];
+  const duo = buildSite(sanitizeSpec({ layout: { services: 'duo' }, sections }), sampleSite(5));
+  assert.match(json(duo.docs.home.doc), /"posts_per_page":4,"columns":"2"/, 'pairs: four featured services, two per row');
+  assert.match(json(buildSite(sanitizeSpec({ layout: { services: 'duo' }, sections }), sampleSite(3)).docs.home.doc), /"posts_per_page":2,"columns":"2"/, 'pairs with three services: two, none alone on its row');
+  assert.ok(duo.siteCss.includes('.esg-posts-duo .hfe-post-image img{height:320px}'));
+  const plain = buildSite(sanitizeSpec({ layout: { services: 'plain' }, sections }), sampleSite(5));
+  assert.match(json(plain.docs.home.doc), /"_css_classes":"esg-posts esg-posts-plain"/);
+  assert.ok(plain.siteCss.includes('.esg-posts-plain .hfe-post-card{overflow:visible;background:transparent!important}'));
+  const menus = (doc) => [...json(doc).matchAll(/"esg_menu":"(\w+)","layout":"(\w+)"/g)].map((m) => m[1] + ':' + m[2]);
+  const footerOf = (footerLayout) => buildSite(sanitizeSpec({ layout: { footerLayout }, sections }), sampleSite(5)).docs.footer.doc;
+  assert.deepEqual(menus(footerOf('columns')), ['main:vertical', 'services:vertical', 'contacts:vertical']);
+  assert.deepEqual(menus(footerOf('centered')), ['main:horizontal', 'services:horizontal', 'contacts:horizontal'], 'centered: the three menus on lines');
+  assert.deepEqual(menus(footerOf('split')), ['contacts:vertical', 'main:vertical', 'services:vertical'], 'split: the contacts with the brand, the menus beside');
+  assert.match(json(footerOf('centered')), /"_css_classes":"esg-menu esg-menu-main esg-menu-row"/);
+  assert.equal(sanitizeSpec({ layout: { footerLayout: 'nope', services: 'nope' } }).layout.footerLayout, 'columns');
+});
