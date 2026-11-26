@@ -249,13 +249,19 @@ function render_page() {
 			return new Promise(function (resolve) { setTimeout(resolve, ms); });
 		};
 		var until = function (test, timeout) {
-			var start = Date.now();
+			// The time is counted in steps of at most one second: a browser slows the timers of a tab left in
+			// the background (down to one a minute), and that is not the editor being slow
+			var last = Date.now();
+			var spent = 0;
 			return new Promise(function (resolve, reject) {
 				(function tick() {
 					var ok = false;
 					try { ok = test(); } catch (e) { ok = false; }
 					if (ok) return resolve();
-					if (Date.now() - start > timeout) return reject(new Error('timeout'));
+					var now = Date.now();
+					spent += Math.min(now - last, 1000);
+					last = now;
+					if (spent > timeout) return reject(new Error('timeout'));
 					setTimeout(tick, 500);
 				})();
 			});
@@ -275,30 +281,54 @@ function render_page() {
 					frame.remove();
 					if (err) reject(err); else resolve();
 				};
-				var timer = setTimeout(function () { finish(new Error('timeout')); }, 120000);
+				// Last resort only (ten minutes): every wait below has its own limit
+				var timer = setTimeout(function () { finish(new Error('timeout')); }, 600000);
 				var opened = false;
 				frame.addEventListener('load', function () {
 					if (opened) return;
 					opened = true;
-					var win = frame.contentWindow;
-					var doc = win.document;
+					var win;
+					var doc;
+					try {
+						win = frame.contentWindow;
+						doc = win.document;
+						if (!doc || !doc.body) throw new Error('empty');
+					} catch (e) {
+						// A security plugin or the server forbids pages of the dashboard inside a frame
+						return finish(new Error('editor not opened in a frame'));
+					}
 					var scored = function () {
 						var el = doc.getElementById('yoast_wpseo_linkdex');
 						return el && Number(el.value) > 0;
 					};
-					wait(5000).then(function () {
+					var blockEditor = function () {
+						var data = win.wp && win.wp.data;
+						var editor = data && data.select('core/editor');
+						return editor && data.dispatch('core/editor') && editor.getCurrentPostId && editor.getCurrentPostId() ? data : null;
+					};
+					// The editor is ready when its data is there (block editor) or its "Update" button (classic editor)
+					until(function () { return blockEditor() || doc.getElementById('publish'); }, 60000).catch(function () {
+						throw new Error('editor not found');
+					}).then(function () {
+						return wait(5000);
+					}).then(function () {
 						return until(scored, 30000).catch(function () {});
 					}).then(function () {
-						var data = win.wp && win.wp.data;
-						if (data && doc.body.classList.contains('block-editor-page') && data.dispatch('core/editor')) {
+						var data = blockEditor();
+						if (data) {
 							var editor = data.select('core/editor');
+							var saving = function () {
+								var boxes = data.select('core/edit-post');
+								return editor.isSavingPost() || !!(boxes && boxes.isSavingMetaBoxes && boxes.isSavingMetaBoxes());
+							};
 							return Promise.resolve(data.dispatch('core/editor').savePost()).then(function () {
 								return wait(1000);
 							}).then(function () {
-								return until(function () {
-									var boxes = data.select('core/edit-post');
-									return !editor.isSavingPost() && !(boxes && boxes.isSavingMetaBoxes && boxes.isSavingMetaBoxes());
-								}, 45000);
+								return until(function () { return !saving(); }, 90000).catch(function () {
+									throw new Error('save not finished');
+								});
+							}).then(function () {
+								if (editor.didPostSaveRequestSucceed && editor.didPostSaveRequestFail && editor.didPostSaveRequestFail()) throw new Error('save refused');
 							});
 						}
 						// Classic editor: the form is sent by its "Update" button, the editor loads again when it is saved
@@ -325,9 +355,12 @@ function render_page() {
 					return Promise.resolve();
 				}
 				status.textContent = fmt(cfg.ui.seoPass, { done: i + 1, total: items.length, title: items[i].title });
+				// A second try before giving up: the first editor opened after the import is often the slow one
 				return openAndSave(items[i]).catch(function () {
+					return openAndSave(items[i]);
+				}).catch(function (err) {
 					failed++;
-					line(fmt(cfg.ui.seoPassFailed, { title: items[i].title }), 'warning');
+					line(fmt(cfg.ui.seoPassFailed, { title: items[i].title }) + ' (' + ((err && err.message) || 'error') + ')', 'warning');
 				}).then(function () { return next(i + 1); });
 			};
 			return next(0);

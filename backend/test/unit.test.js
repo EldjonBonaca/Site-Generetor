@@ -350,7 +350,10 @@ test('WordPress plugin: Yoast SEO scores, every page and article opened in the e
   assert.match(php, /\$result\['seo'\] = seo_pass_items\(state\(\)\);/);
   assert.match(php, /function seo_pass_items\(array \$state\) \{\s+if \(!defined\('WPSEO_VERSION'\)\) \{\s+return array\(\);/);
   // The page: at least 5 seconds, then until the score of Yoast is set, then saved; before the plugin removes itself
-  assert.match(php, /wait\(5000\)\.then\(function \(\) \{\s+return until\(scored, 30000\)/);
+  assert.match(php, /return wait\(5000\);\s+\}\)\.then\(function \(\) \{\s+return until\(scored, 30000\)/);
+  // A tab in the background does not use up the waits; a second try; the reason in the message
+  assert.match(php, /spent \+= Math\.min\(now - last, 1000\);/);
+  assert.match(php, /return openAndSave\(items\[i\]\)\.catch\(function \(\) \{\s+return openAndSave\(items\[i\]\);/);
   assert.match(php, /getElementById\('yoast_wpseo_linkdex'\)/);
   assert.match(php, /dispatch\('core\/editor'\)\.savePost\(\)/);
   assert.match(php, /getElementById\('publish'\)/);
