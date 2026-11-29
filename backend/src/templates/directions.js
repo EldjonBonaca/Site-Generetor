@@ -263,19 +263,12 @@ function leastUsed(allowed, used, rng) {
  *   library:  specs of the templates of the other categories
  */
 /**
- * The simple and modern looks: the ones new templates are made with (light pages, clear titles, few
- * decorations). The other directions (dark, luxury, playful, traditional…) are used only when asked for.
+ * The simple and modern looks (light pages, clear titles, few decorations): each of them may use every tidy
+ * layout of a block (SIMPLE_LAYOUTS). A new template takes any direction: the ones that suit the industry of
+ * its category first, each once, then the others, so the templates of a category are different designs
+ * (dark, serif, rounded, strict grid…) and not one design in other colors.
  */
 export const SIMPLE_MODERN = ['clean', 'simple', 'modern', 'minimal', 'corporate', 'swiss', 'clinical'];
-
-/**
- * Directions a new template of a category may take: the simple and modern ones, first the ones its
- * industry analysis found suitable (in its order), then the others of the family.
- */
-export function simpleDirections(profileDirections = null) {
-  const preferred = (profileDirections || []).filter((id) => SIMPLE_MODERN.includes(id));
-  return [...preferred, ...SIMPLE_MODERN.filter((id) => !preferred.includes(id))];
-}
 
 // only: never leave the suitable directions (when each of them has a template, the least used one is taken again, with other layouts)
 export function pickDirection(existing, { requested, exclude = [], suitable = null, library = [], rng = Math.random, only = false } = {}) {

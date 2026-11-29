@@ -13,7 +13,7 @@ process.env.ENCRYPTION_KEY ||= 'd'.repeat(64);
 const { analyzeDocument } = await import('../src/elementor/analyze.js');
 const { sanitizeSpec, DEFAULT_SPEC, FONTS, tint, siteColors: siteColorsOf } = await import('../src/templates/spec.js');
 const { buildSite, DOC_ROLES, TEMPLATE_IMAGE, highlightTitles, siteMenus } = await import('../src/templates/builder.js');
-const { SIMPLE_MODERN, simpleDirections } = await import('../src/templates/directions.js');
+const { SIMPLE_MODERN } = await import('../src/templates/directions.js');
 /** Documents of a built site, with the site CSS (Additional CSS of WordPress) as their non-enumerable `css`. */
 const withCss = ({ docs, siteCss }) => Object.defineProperty(docs, 'css', { value: siteCss });
 const { buildTemplatePrompt, generateTemplateSpec } = await import('../src/templates/generate.js');
@@ -947,7 +947,8 @@ test('industry analysis of a category drives directions and sections of its temp
   const saved = [];
   for (let i = 0; i < 5; i++) {
     const { spec } = await generateTemplateSpec(new MockProvider({}), { category, existing: saved, profile });
-    assert.ok(SIMPLE_MODERN.includes(spec.direction), `a simple and modern direction: ${spec.direction}`);
+    assert.ok(profile.directions.includes(spec.direction), `a direction that suits the industry: ${spec.direction}`);
+    assert.ok(!saved.some((s) => s.direction === spec.direction), `a direction not used yet: ${spec.direction}`);
     for (const s of REQUIRED_SECTIONS) assert.ok(spec.sections.includes(s));
     assert.ok(spec.sections.filter((s) => OPTIONAL_SECTIONS.includes(s)).every((s) => profile.sections.includes(s)), 'only recommended optional sections');
     saved.push(spec);
@@ -1284,12 +1285,9 @@ test('reference website: the default colors of a new Elementor kit are not the b
   assert.deepEqual(referenceColors({ colors: { globals: { primary: '#0A6E8A', accent: '#61CE70' } } }), { primary: '#0A6E8A' });
 });
 
-test('new templates are simple and modern, and each one of a category differs from the others', async () => {
+test('each template of a category takes its own design direction, and differs from the others', async () => {
   const { generateTemplateSpec } = await import('../src/templates/generate.js');
   const { compareTemplates, pickDirection, DIRECTIONS } = await import('../src/templates/directions.js');
-  // The directions of the industry analysis that are simple and modern come first, then the rest of the family
-  assert.deepEqual(simpleDirections(['urban', 'swiss', 'luxury', 'clean']), ['swiss', 'clean', 'simple', 'modern', 'minimal', 'corporate', 'clinical']);
-  assert.deepEqual(simpleDirections(null), SIMPLE_MODERN);
   assert.ok(SIMPLE_MODERN.every((id) => DIRECTIONS.some((d) => d.id === id)));
   // Light pages, no uppercase titles, straight or softly curved edges, no scrolling strip
   for (const d of DIRECTIONS.filter((x) => SIMPLE_MODERN.includes(x.id))) {
@@ -1303,14 +1301,14 @@ test('new templates are simple and modern, and each one of a category differs fr
   assert.ok(SIMPLE_MODERN.includes(pickDirection(used, { suitable: SIMPLE_MODERN, only: true }).id));
   assert.equal(pickDirection(used, { requested: 'urban', suitable: SIMPLE_MODERN, only: true }).id, 'urban', 'another look can still be asked for');
 
-  // Ten templates of one category, then of another: all simple and modern, each with its own first screen and Home
+  // Ten templates of one category, then of another: ten design directions, each with its own first screen and Home;
+  // the first template of the second category does not take the direction of the first one of the other
   const library = [];
   for (const name of ['Idraulici', 'Parrucchieri']) {
     const saved = [];
     for (let i = 0; i < 10; i++) {
       const { spec } = await generateTemplateSpec(new MockProvider({}), { category: { name }, existing: saved, library });
-      assert.ok(SIMPLE_MODERN.includes(spec.direction), spec.direction);
-      assert.equal(spec.style.theme, 'light');
+      assert.ok(!saved.some((s) => s.direction === spec.direction), name + ' ' + (i + 1) + ': direction ' + spec.direction + ' used twice');
       for (const other of saved) assert.ok(compareTemplates(other, spec).likeness <= 60, name + ' ' + (i + 1) + ': ' + compareTemplates(other, spec).likeness + '% like another template of the category');
       saved.push(spec);
     }
@@ -1331,7 +1329,7 @@ test('templates of a category differ block by block: new forms of services and f
     const rng = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
     const saved = [];
     for (let i = 0; i < 7; i++) {
-      const direction = pickDirection(saved, { rng, suitable: simpleDirections(null), only: true });
+      const direction = pickDirection(saved, { rng, suitable: SIMPLE_MODERN, only: true });
       const plan = designPlan(direction, saved, rng);
       saved.push({ direction: direction.id, style: { ...plan.style, fonts: plan.fonts }, layout: plan.layout, sections: plan.sections });
     }
