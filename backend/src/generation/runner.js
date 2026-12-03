@@ -8,7 +8,7 @@ import { createProvider } from '../ai/registry.js';
 import { AIError } from '../ai/AIProvider.js';
 import { extractJson, validateValues } from '../ai/json.js';
 import { buildPagePrompt, estimateTokens } from './prompt-builder.js';
-import { loadContext, buildPages, analyzePage, classifyField, siteLinks, fallbackLink } from './plan.js';
+import { loadContext, buildPages, analyzePage, classifyField, siteLinks, fallbackLink, ownKeyphrase } from './plan.js';
 import { sitePromptFor } from './site-prompt.js';
 import { sleep, stripHtml } from '../lib/util.js';
 import { believableFigure } from '../templates/spec.js';
@@ -169,12 +169,16 @@ async function generateFields({ provider, ctx, page, promptRow, fields, log, ext
 export async function generatePage({ provider, ctx, page, promptRow, log, onlyFieldIds = null, usedKeyphrases = [], related = '' }) {
   const targets = page.fields.filter((f) => f.source !== 'shared' && (onlyFieldIds ? onlyFieldIds.includes(f.id) : f.source !== 'auto'));
   const wantSeo = !onlyFieldIds ? page.slug !== null : onlyFieldIds.some((id) => id.startsWith('_seo.'));
+  // The focus keyphrase typed by the user for this page: kept as it is, the AI writes the page around it
+  // (only "Regenerate" on the keyphrase itself asks the AI for another one)
+  const own = onlyFieldIds ? '' : ownKeyphrase(ctx, page);
+  if (own) page.seo.keyphrase = own;
   const seoFields = wantSeo
     ? [
         { id: '_seo.keyphrase', format: 'text', maxLength: 60, label: 'Focus keyphrase', hint: 'Yoast SEO focus keyphrase: the 2–4 word search people type to find this page (main word of the page + service or business type + the place: the City / service area of the site data), different on every page' },
         { id: '_seo.title', format: 'text', maxLength: 60, label: 'SEO title', hint: 'SEO title of the page: starts with the exact focus keyphrase, 40–60 characters' },
         { id: '_seo.description', format: 'text', maxLength: 156, minLength: 120, label: 'Meta description', hint: 'meta description of the page, 120–156 characters: contains the exact focus keyphrase once' },
-      ].filter((f) => !onlyFieldIds || onlyFieldIds.includes(f.id))
+      ].filter((f) => (!onlyFieldIds || onlyFieldIds.includes(f.id)) && !(own && f.id === '_seo.keyphrase'))
     : [];
   // SEO first: the focus keyphrase is decided with the first texts of the page (banner sentence, titles),
   // and the following parts are told to use it
@@ -198,7 +202,7 @@ export async function generatePage({ provider, ctx, page, promptRow, log, onlyFi
     const partNote = chunks.length > 1 ? `\n- This page is filled in ${chunks.length} parts; this is part ${i + 1}.` : '';
     // Yoast flags a focus keyphrase already used by another page of the site
     const used = chunk.some((f) => f.id === '_seo.keyphrase') && usedKeyphrases.length ? `\n- Focus keyphrases already used by other pages of the site (choose a different one): ${usedKeyphrases.map((k) => `"${k}"`).join(', ')}.` : '';
-    const keyphrase = !chunk.some((f) => f.id === '_seo.keyphrase') && page.seo?.keyphrase ? `\n- The focus keyphrase of this page is "${page.seo.keyphrase}": use it exactly as the SEO rules below say (subheadings, first sentence of the long texts).` : '';
+    const keyphrase = !chunk.some((f) => f.id === '_seo.keyphrase') && page.seo?.keyphrase ? `\n- The focus keyphrase of this page is "${page.seo.keyphrase}"${own ? ' (chosen by the owner of the site: keep it letter for letter, do not change, translate or complete it, even when the rules below would compose another one)' : ''}: use it exactly as the SEO rules below say (SEO title, meta description, subheadings, first sentence of the long texts).` : '';
     const { values, tokens, missing } = await generateFields({ provider, ctx, page, promptRow, fields: chunk, log, extra: extra + related + partNote + used + keyphrase });
     page.tokens += tokens;
     for (const f of page.fields) {
@@ -404,6 +408,12 @@ export async function runGeneration(generationId, { pageKeys = null } = {}) {
     const ctx = loadContext(gen.project_id);
     if (!state.output.pages?.length) state.output = { pages: initPages(ctx) };
     const targets = state.output.pages.filter((p) => !pageKeys || pageKeys.includes(p.key));
+    // The focus keyphrases typed by the user are set before any page is written, so the AI does not choose
+    // one of them for another page
+    for (const page of targets) {
+      const own = ownKeyphrase(ctx, page);
+      if (own) page.seo.keyphrase = own;
+    }
 
     state.status = 'running';
     state.error = null;

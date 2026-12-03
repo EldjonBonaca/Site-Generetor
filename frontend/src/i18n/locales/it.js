@@ -846,4 +846,7 @@ export default {
   "Every category already has at least {n} template(s).": "Ogni categoria ha già almeno {n} template.",
   "{done} of {total} · now: {name}": "{done} di {total} · ora: {name}",
   "{saved} template(s) saved, {failed} failed.": "{saved} template salvati, {failed} non riusciti.",
+  "Focus keyphrase (optional): type your own for the pages you want; the AI writes the page around it. The ones you leave empty are chosen by the AI.": "Frase chiave (facoltativa): scrivi la tua per le pagine che vuoi; l'AI scrive la pagina attorno a quella. Quelle che lasci vuote le sceglie l'AI.",
+  "{n} of {total} typed by you.": "{n} su {total} scritte da te.",
+  "Chosen by the AI": "Scelta dall'AI",
 };

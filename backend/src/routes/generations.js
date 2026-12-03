@@ -5,7 +5,7 @@ import { Router } from 'express';
 import { all, get, run, parseJson } from '../db/index.js';
 import { config } from '../config.js';
 import { badRequest, notFound, HttpError, slugify } from '../lib/util.js';
-import { loadContext, checkReadiness, siteLinks, hasDesign, designInfo } from '../generation/plan.js';
+import { loadContext, checkReadiness, siteLinks, hasDesign, designInfo, keyphraseKey, ownKeyphrase } from '../generation/plan.js';
 import { initPages, runGeneration, regenerateField, cancelGeneration, isRunning } from '../generation/runner.js';
 import { sitePromptFor } from '../generation/site-prompt.js';
 import { BUILDER_VERSION } from '../templates/builder.js';
@@ -60,7 +60,8 @@ router.get('/projects/:id/plan', (req, res) => {
     // input + output (values ≈ max length of each field) + SEO
     const est = estimateTokens(prompt + system) + Math.ceil(aiFields.reduce((s, f) => s + (f.maxLength || 80) + f.id.length + 6, 0) / 3.5) + 80;
     total += est;
-    return { key: p.key, title: p.title, role: p.role, aiFields: aiFields.length, autoFields: p.fields.filter((f) => f.source === 'auto').length, sharedFields: p.fields.filter((f) => f.source === 'shared').length, slots: p.slotCount, prompt: SITE_PROMPT.name, estimatedTokens: est };
+    // keyphraseKey: where the focus keyphrase typed by the user for this page is kept (null: a page without SEO)
+    return { key: p.key, title: p.title, role: p.role, keyphraseKey: keyphraseKey(p), keyphrase: ownKeyphrase(ctx, p), aiFields: aiFields.length, autoFields: p.fields.filter((f) => f.source === 'auto').length, sharedFields: p.fields.filter((f) => f.source === 'shared').length, slots: p.slotCount, prompt: SITE_PROMPT.name, estimatedTokens: est };
   });
   res.json({ pages, estimatedTokens: total, readiness, links });
 });

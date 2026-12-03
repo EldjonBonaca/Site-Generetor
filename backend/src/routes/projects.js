@@ -5,7 +5,7 @@ import { Router } from 'express';
 import { all, get, run, tx, parseJson } from '../db/index.js';
 import { config } from '../config.js';
 import { badRequest, notFound, pick, slugify, LANGUAGES } from '../lib/util.js';
-import { loadContext, checkReadiness, defaultSettings } from '../generation/plan.js';
+import { loadContext, checkReadiness, defaultSettings, sanitizeKeyphrases } from '../generation/plan.js';
 import { resolveMapsLink } from '../lib/maps.js';
 import { capitalizeFirst } from '../generation/service-names.js';
 import { SOCIAL_KEYS } from '../lib/socials.js';
@@ -101,6 +101,8 @@ router.patch('/projects/:id', async (req, res) => {
       ...pick(s, ['subheaderPerPage', 'mapEmbed', 'menuName']),
       image: { ...(settings.image || {}), ...(s.image || {}) },
       generation: { ...(settings.generation || {}), ...(s.generation || {}) },
+      // Focus keyphrases typed by the user: the whole list is sent each time
+      ...(s.keyphrases && typeof s.keyphrases === 'object' ? { keyphrases: sanitizeKeyphrases(s.keyphrases) } : {}),
     };
     if (typeof settings.menuName === 'string') settings.menuName = settings.menuName.slice(0, 100);
   }

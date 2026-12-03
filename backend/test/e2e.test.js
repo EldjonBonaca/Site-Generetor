@@ -218,10 +218,20 @@ test('full generation flow (English, template, WordPress plugin)', async () => {
   assert.equal(plan.pages.find((pg) => pg.key === 'header').aiFields, 1, 'header: only the button text is written by the AI');
   assert.equal(plan.pages.find((pg) => pg.key === 'about').sharedFields, 9, 'the 3 reviews of About are the ones of Home');
 
+  // Focus keyphrases typed by the user before the generation (optional): kept as typed, the others chosen by the AI
+  assert.deepEqual(plan.pages.map((pg) => pg.keyphraseKey), ['home', 'about', 'services', 'gallery', 'contact', `service:${s1.id}`, `service:${s2.id}`, null, null, null]);
+  const typed = await api('PATCH', `/projects/${pid}`, { settings: { keyphrases: { about: '  plumbing company   Rome ', [`service:${s2.id}`]: 'emergency plumber Rome', gallery: '', footer: 'no', 'service:x': 'no' } } });
+  assert.deepEqual(typed.settings.keyphrases, { about: 'plumbing company Rome', [`service:${s2.id}`]: 'emergency plumber Rome' }, 'tidied; empty and unknown ones dropped');
+  assert.equal((await api('GET', `/projects/${pid}/plan`)).pages.find((pg) => pg.key === 'about').keyphrase, 'plumbing company Rome');
+
   // 5. Generation
   let gen = await waitFor(await api('POST', `/projects/${pid}/generations`));
   assert.equal(gen.status, 'completed', gen.error || '');
   assert.equal(gen.pages_done, 10);
+  assert.equal(gen.pages.find((pg) => pg.key === 'about').seo.keyphrase, 'plumbing company Rome', 'the keyphrase of the user is kept');
+  assert.equal(gen.pages.find((pg) => pg.key === `post-${s2.slug}`).seo.keyphrase, 'emergency plumber Rome');
+  assert.ok(gen.pages.find((pg) => pg.key === 'gallery').seo.keyphrase, 'a page left empty: the AI chooses');
+  assert.ok(gen.pages.find((pg) => pg.key === 'about').seo.title, 'the SEO title is still written');
   const home = gen.pages.find((pg) => pg.key === 'home');
   assert.ok(home.seo.title);
   assert.ok(home.seo.keyphrase, 'Yoast focus keyphrase written with the SEO fields');

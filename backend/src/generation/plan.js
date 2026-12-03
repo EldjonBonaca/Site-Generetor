@@ -55,12 +55,40 @@ export function contactForm(ctx) {
 // carousel: the photos of the Home carousel, all of the same size so the slides line up
 export const DEFAULT_CROP_SIZES = { hero: { width: 1920, height: 1080 }, subheader: { width: 1920, height: 600 }, carousel: { width: 900, height: 640 } };
 
+/** Longest focus keyphrase (the one of Yoast SEO fits in the SEO title of 60 characters). */
+export const KEYPHRASE_MAX = 60;
+
+/**
+ * Focus keyphrases typed by the user before the generation: { home | about | services | gallery | contact |
+ * "service:<id of the service>": keyphrase }. Unknown keys and empty values are dropped.
+ */
+export function sanitizeKeyphrases(value) {
+  const out = {};
+  if (!value || typeof value !== 'object') return out;
+  for (const [key, text] of Object.entries(value)) {
+    if (!/^(home|about|services|gallery|contact|service:\d+)$/.test(key)) continue;
+    const phrase = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, KEYPHRASE_MAX);
+    if (phrase) out[key] = phrase;
+  }
+  return out;
+}
+
+/** Key of a page in the keyphrases of the settings (null: the page has no address, so no SEO). */
+export const keyphraseKey = (page) => (page.slug === null || page.slug === undefined ? null : page.role === 'post' ? (page.serviceId ? `service:${page.serviceId}` : null) : page.role);
+
+/** The focus keyphrase the user typed for a page ('' when the AI chooses it). */
+export function ownKeyphrase(ctx, page) {
+  const key = keyphraseKey(page);
+  return (key && ctx.settings?.keyphrases?.[key]) || '';
+}
+
 export function defaultSettings(settings = {}) {
   return {
     subheaderPerPage: false,
     mapEmbed: true,
     menuName: '',
     ...settings,
+    keyphrases: sanitizeKeyphrases(settings.keyphrases),
     image: { seoRename: true, maxWidth: 1920, convertWebp: true, quality: 82, ...DEFAULT_CROP_SIZES, ...(settings.image || {}) },
     generation: { providerId: null, ...(settings.generation || {}) },
   };

@@ -130,7 +130,24 @@ export default function GenerateStep({ project, reload }) {
 
 function PlanCard({ plan, project, onStart, starting, onCancel }) {
   const { t } = useT();
+  const toast = useToast();
   const ready = plan.readiness.ready;
+  // Focus keyphrases typed by the user (optional): saved with the project, the AI chooses the empty ones
+  const [phrases, setPhrases] = useState(() => Object.fromEntries(plan.pages.filter((p) => p.keyphraseKey && p.keyphrase).map((p) => [p.keyphraseKey, p.keyphrase])));
+  const [saving, setSaving] = useState(null);
+  const savePhrases = (next = phrases) => {
+    const request = api.patch(`/projects/${project.id}`, { settings: { keyphrases: next } }).catch((e) => toast(e.message, 'error'));
+    setSaving(request);
+    request.finally(() => setSaving((current) => (current === request ? null : current)));
+    return request;
+  };
+  // The keyphrases are saved before the generation starts (the field may still have the cursor in it)
+  const startWithPhrases = async () => {
+    await (saving || savePhrases());
+    onStart();
+  };
+  const typed = Object.values(phrases).filter((v) => v.trim()).length;
+  const withSeo = plan.pages.filter((p) => p.keyphraseKey).length;
   return (
     <Card
       title={t('Generation plan')}
@@ -138,7 +155,7 @@ function PlanCard({ plan, project, onStart, starting, onCancel }) {
       actions={
         <>
           {onCancel && <Button onClick={onCancel}>{t('Back to results')}</Button>}
-          <Button variant="primary" icon={Sparkles} onClick={onStart} loading={starting} disabled={!ready}>
+          <Button variant="primary" icon={Sparkles} onClick={startWithPhrases} loading={starting} disabled={!ready}>
             {t('Generate')}
           </Button>
         </>
@@ -149,12 +166,19 @@ function PlanCard({ plan, project, onStart, starting, onCancel }) {
         <StepIssues key={s} project={{ readiness: plan.readiness }} step={s} t={t} />
       ))}
       {ready && !plan.readiness.items.length && <Alert kind="success" className="mb-5">{t('Everything is ready.')}</Alert>}
+      {withSeo > 0 && (
+        <p className="mb-3 text-sm text-slate-600">
+          {t('Focus keyphrase (optional): type your own for the pages you want; the AI writes the page around it. The ones you leave empty are chosen by the AI.')}{' '}
+          <span className="text-slate-500">{t('{n} of {total} typed by you.', { n: typed, total: withSeo })}</span>
+        </p>
+      )}
       {plan.pages.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-slate-200">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 <th className="px-3 py-2 font-medium">{t('Page')}</th>
+                <th className="px-3 py-2 font-medium">{t('Focus keyphrase (Yoast)')}</th>
                 <th className="px-3 py-2 font-medium">{t('AI fields')}</th>
                 <th className="px-3 py-2 font-medium">{t('Fixed by the template')}</th>
                 <th className="px-3 py-2 font-medium">{t('Images')}</th>
@@ -168,6 +192,21 @@ function PlanCard({ plan, project, onStart, starting, onCancel }) {
                   <td className="px-3 py-2">
                     <span className="font-medium text-slate-800">{p.title}</span> <span className="text-xs text-slate-400">{p.role}</span>
                   </td>
+                  <td className="px-3 py-1.5">
+                    {p.keyphraseKey ? (
+                      <Input
+                        value={phrases[p.keyphraseKey] || ''}
+                        onChange={(e) => setPhrases({ ...phrases, [p.keyphraseKey]: e.target.value })}
+                        onBlur={() => savePhrases()}
+                        placeholder={t('Chosen by the AI')}
+                        aria-label={`${t('Focus keyphrase (Yoast)')}: ${p.title}`}
+                        maxLength={60}
+                        className="h-8 min-w-44 py-1 text-sm"
+                      />
+                    ) : (
+                      <span className="text-slate-300">—</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2">{p.aiFields}</td>
                   <td className="px-3 py-2">{p.autoFields}</td>
                   <td className="px-3 py-2">{p.slots}</td>
@@ -178,7 +217,7 @@ function PlanCard({ plan, project, onStart, starting, onCancel }) {
             </tbody>
             <tfoot className="bg-slate-50 font-medium">
               <tr>
-                <td className="px-3 py-2" colSpan={5}>
+                <td className="px-3 py-2" colSpan={6}>
                   {t('Total ({n} pages)', { n: plan.pages.length })}
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">≈ {plan.estimatedTokens.toLocaleString()}</td>
