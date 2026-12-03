@@ -3,7 +3,7 @@
  * Saved templates are reused by every project of the category (Template step of the wizard).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Columns3, Copy, FileText, FolderPlus, LayoutTemplate, Lock, Pencil, Sparkles, Trash2, Users } from 'lucide-react';
+import { Columns3, Copy, FileText, FolderPlus, LayoutTemplate, Lock, Pencil, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { api } from '../api.js';
 import { useT } from '../i18n/index.jsx';
 import { useToast } from '../components/Toast.jsx';
@@ -12,7 +12,11 @@ import { TemplatePreview, TemplateSwatches } from '../components/TemplatePreview
 import { TemplateEditor, TemplateGenerator } from '../components/TemplateDialogs.jsx';
 import { TemplateCompare } from '../components/TemplateCompare.jsx';
 import { IndustryProfile } from '../components/IndustryProfile.jsx';
+import { BulkTemplates } from '../components/BulkTemplates.jsx';
 import { formatDate } from './ProjectsPage.jsx';
+
+/** Text compared without capitals and accents ("Caffè" is found by "caffe"). */
+const plain = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 export default function TemplatesPage() {
   const { t } = useT();
@@ -29,6 +33,8 @@ export default function TemplatesPage() {
   const [comparing, setComparing] = useState(false);
   const [toDelete, setToDelete] = useState(null);
   const [prompt, setPrompt] = useState(null);
+  const [query, setQuery] = useState('');
+  const [bulk, setBulk] = useState(false);
 
   const loadCategories = () =>
     api.get('/template-categories').then((list) => {
@@ -47,6 +53,12 @@ export default function TemplatesPage() {
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = useMemo(() => categories?.find((c) => c.id === selectedId) || null, [categories, selectedId]);
+  // Categories whose name (or description) holds every word typed in the search
+  const shown = useMemo(() => {
+    const words = plain(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return categories || [];
+    return (categories || []).filter((c) => words.every((w) => plain(c.name + ' ' + (c.description || '')).includes(w)));
+  }, [categories, query]);
   const refresh = () => Promise.all([loadCategories(), loadTemplates(selectedId)]).catch((e) => toast(e.message, 'error'));
 
   const addCategory = async (e) => {
@@ -135,17 +147,35 @@ export default function TemplatesPage() {
         title={t('Templates')}
         description={t('Create a category for each kind of business, let the AI design templates for it and save them: every project of that category can reuse them.')}
         actions={
-          <Button variant="ghost" icon={FileText} onClick={showPrompt}>
-            {t('Show the prompt')}
-          </Button>
+          <>
+            <Button variant="ghost" icon={FileText} onClick={showPrompt}>
+              {t('Show the prompt')}
+            </Button>
+            {categories.length > 0 && (
+              <Button variant="primary" icon={Sparkles} onClick={() => setBulk(true)}>
+                {t('Templates for all categories')}
+              </Button>
+            )}
+          </>
         }
       />
 
       <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
         <Card title={t('Categories')} className="self-start" padded={false}>
-          <nav className="space-y-0.5 p-2">
+          {categories.length > 0 && (
+            <div className="border-b border-slate-100 p-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
+                <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search a category')} aria-label={t('Search a category')} className="w-full pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden" />
+                {query && <IconButton icon={X} label={t('Clear the search')} onClick={() => setQuery('')} className="absolute top-1/2 right-1 size-7 -translate-y-1/2" />}
+              </div>
+              <p className="px-1 pt-1.5 text-xs text-slate-500">{query.trim() ? t('{n} of {total} categories', { n: shown.length, total: categories.length }) : t('{n} categories', { n: categories.length })}</p>
+            </div>
+          )}
+          <nav className="max-h-[60vh] space-y-0.5 overflow-y-auto p-2">
             {!categories.length && <p className="px-3 py-2 text-sm text-slate-500">{t('No categories yet.')}</p>}
-            {categories.map((c) => (
+            {categories.length > 0 && !shown.length && <p className="px-3 py-2 text-sm text-slate-500">{t('No category matches "{query}".', { query: query.trim() })}</p>}
+            {shown.map((c) => (
               <div key={c.id} className="group relative">
                 <button
                   type="button"
@@ -248,6 +278,7 @@ export default function TemplatesPage() {
         )}
       </div>
 
+      <BulkTemplates open={bulk} onClose={() => setBulk(false)} categories={categories} onChanged={refresh} />
       <TemplateGenerator open={generating} onClose={() => setGenerating(false)} category={selected} onSaved={refresh} onAnalyzed={loadCategories} />
       <TemplateCompare open={comparing} onClose={() => setComparing(false)} category={selected} templates={templates} onDiversify={(tpl) => edit(tpl, true)} />
       <TemplateEditor template={editing} onClose={() => setEditing(null)} onSaved={refresh} diversifyOnOpen={diversifyOnOpen} />
