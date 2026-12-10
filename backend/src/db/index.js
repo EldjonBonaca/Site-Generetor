@@ -37,6 +37,9 @@ addColumn('projects', 'map_resolved_url', "TEXT NOT NULL DEFAULT ''");
 // WhatsApp button (Joinchat plugin installed by the WordPress plugin): '1' = on, and its number
 addColumn('projects', 'whatsapp_enabled', "TEXT NOT NULL DEFAULT ''");
 addColumn('projects', 'whatsapp_number', "TEXT NOT NULL DEFAULT ''");
+// The website the client already has, and the texts read from it: material the AI rewrites (lib/client-site.js)
+addColumn('projects', 'website_url', "TEXT NOT NULL DEFAULT ''");
+addColumn('projects', 'website_text', "TEXT NOT NULL DEFAULT ''");
 // P.IVA of the business: in the default copyright line of the footer
 addColumn('projects', 'vat_number', "TEXT NOT NULL DEFAULT ''");
 // Social networks of the site, all optional (lib/socials.js)

@@ -213,6 +213,26 @@ The client may also have written there the content itself, not only instructions
 }
 
 /**
+ * The texts read from the website the client already has (Site data: "Existing website of the client"),
+ * given to the AI as the facts of the business. They are rewritten, never copied: the same sentences on two
+ * websites are duplicate content for the search engines.
+ */
+export function websiteMaterial(text, url = '') {
+  const source = String(text || '').trim();
+  if (!source) return '';
+  return `
+
+=== TEXTS OF THE WEBSITE THE CLIENT ALREADY HAS${url ? ` (${url})` : ''} ===
+${source}
+=== END OF THE TEXTS OF THE EXISTING WEBSITE ===
+These are the texts of the current website of the business, page by page ("=== title (address) ===", headings marked "#"). Use them as the SOURCE of the facts of the new texts: who the business is and its story, what each service consists of, how it works, its strengths, the areas it serves, its figures and names.
+- Rewrite everything in new words, in the language and tone of this site: never copy a sentence as it is (the same text on two websites is penalized by the search engines) and improve what is poorly written.
+- Use each piece where it belongs (what it says about a service in the texts of that service, the presentation of the business in the "about us" texts) and do not invent facts that contradict it.
+- Leave out what is not content: menus, buttons, cookie and privacy notices, prices and offers that may be out of date, phone numbers, email addresses and opening hours.
+- When the instructions of the client or the site data say something different, they win: the old website may be out of date.`;
+}
+
+/**
  * The descriptions the user typed for the services (Services step), given to the AI as the material of
  * the texts about them, whatever the prompt of the site contains: on the article of a service its own
  * description, on the other parts of the site the descriptions of all of them.
@@ -302,6 +322,7 @@ export function buildPagePrompt({ promptContent, project, services, service, fie
   const prompt =
     userPart +
     clientInstructions(notes) +
+    websiteMaterial(project.website_text, project.website_url) +
     serviceMaterial(services, service) +
     technicalInstructions({ fields, languageLabel: vars.language, pageTitle, role, links, includeStructure: !usesStructure, extra, kit: Boolean(ctx?.kit), notes, city: placeOfPage(project.city, service ? services.findIndex((s) => s === service || (s.id != null && s.id === service.id)) : -1), areas: servicePlaces(project.city) });
   return { prompt, system: notes.trim() ? `${SYSTEM_PROMPT} ${CLIENT_SYSTEM}` : SYSTEM_PROMPT, vars };

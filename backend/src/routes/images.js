@@ -15,6 +15,7 @@ import { AdmZip } from '../lib/zip.js';
 import { imageUpload, imagesOfZip, prepareUpload, sendImage, storedName, zipUpload } from '../lib/upload.js';
 import { fetchFound, imagesOfList, isMapsLink, placeNameOfLink, scanGooglePlace, scanPage, tokenFor, urlOfToken } from '../lib/photo-import.js';
 import { clientNamer } from '../lib/images.js';
+import { readClientSite } from '../lib/client-site.js';
 
 const router = Router();
 const ROLES = ['', 'hero_home', 'subheader', 'service', 'logo', 'gallery'];
@@ -155,6 +156,25 @@ router.post('/projects/:id/images/import/scan', async (req, res) => {
     found = await scanPage(url);
   }
   res.json({ source, page: found.page, loginOnly: found.loginOnly, latestOnly: Boolean(found.latestOnly), items: found.images.map((i) => ({ token: tokenFor(i.url), width: i.width, height: i.height })) });
+});
+
+/**
+ * The website the client already has, read as material for the new one (lib/client-site.js).
+ * Body: { url, texts?: boolean, photos?: boolean } (both when neither is given).
+ * The texts of its main pages are saved with the project (website_text: the AI rewrites them, the user can edit
+ * them); its photos are listed to choose from, like the ones of any page (images/import).
+ * -> { url, pages: [{ url, title, chars }], failed, text, items: [{ token, width, height }] }
+ */
+router.post('/projects/:id/website/read', async (req, res) => {
+  const project = get('SELECT id FROM projects WHERE id = ?', req.params.id);
+  if (!project) throw notFound('Project');
+  const texts = req.body?.texts === undefined && req.body?.photos === undefined ? true : Boolean(req.body?.texts);
+  const photos = req.body?.texts === undefined && req.body?.photos === undefined ? true : Boolean(req.body?.photos);
+  if (!texts && !photos) throw badRequest('Choose what to take from the website: the texts, the photos or both.');
+  const site = await readClientSite(req.body?.url, { texts, photos });
+  if (texts) run("UPDATE projects SET website_url = ?, website_text = ?, updated_at = datetime('now') WHERE id = ?", site.url.slice(0, 500), site.text, project.id);
+  else run("UPDATE projects SET website_url = ?, updated_at = datetime('now') WHERE id = ?", site.url.slice(0, 500), project.id);
+  res.json({ url: site.url, pages: site.pages, failed: site.failed, text: texts ? site.text : null, items: site.images.map((i) => ({ token: tokenFor(i.url), width: i.width, height: i.height })) });
 });
 
 /** One found image, shown in the list to choose from (fetched by the server: the browser never contacts the other site). */

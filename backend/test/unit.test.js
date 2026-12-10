@@ -557,3 +557,51 @@ test('links to a profile: the public embed page of the network is read; a Google
   assert.equal(placeNameOfLink('https://www.google.com/maps/place/Rossi+Impianti+S.r.l./@45,9,17z/data=x'), 'Rossi Impianti S.r.l.');
   assert.equal(placeNameOfLink('https://maps.app.goo.gl/pkGDp'), '');
 });
+
+test('existing website of the client: texts of its main pages (without menus, forms, repeated lines), its photos, and the prompt', async () => {
+  const { readClientSite, textOfPage, internalLinks, MAX_SITE_TEXT } = await import('../src/lib/client-site.js');
+  const { buildPagePrompt, websiteMaterial } = await import('../src/generation/prompt-builder.js');
+  const shell = (title, body) => '<html><head><title>' + title + '</title><style>p{color:red}</style></head><body><header><nav><a href="/">Home</a><a href="/chi-siamo/">Chi siamo</a><a href="/servizi/">Servizi</a><a href="/privacy-policy/">Privacy</a><a href="/blog/2020/vecchio-articolo/">Articolo</a><a href="https://altro.example/">Altro</a><a href="/listino.pdf">Listino</a></nav></header><main>' + body + '</main><footer><p>Rossi Impianti S.r.l. tutti i diritti riservati, sede di Roma.</p></footer><script>var x = "<p>non un testo del sito, solo codice</p>";</script></body></html>';
+  const pages = {
+    'https://rossi.example/': shell('Rossi Impianti', '<h1>Idraulici a Roma dal 1998</h1><p>Siamo un&#39;azienda di famiglia: tre generazioni di idraulici al servizio di Roma e provincia.</p><img src="/foto/squadra.jpg" width="1200" height="800"><img src="/icone/logo.svg"><form><p>Compila il modulo per essere richiamato da un nostro tecnico.</p></form><p>Leggi di più</p>'),
+    'https://rossi.example/chi-siamo/': shell('Chi siamo', '<h2>La nostra storia</h2><p>Nel 1998 Mario Rossi apre la prima officina in via Appia con due collaboratori.</p><p>Siamo un&#39;azienda di famiglia: tre generazioni di idraulici al servizio di Roma e provincia.</p><h2>Titolo senza testo</h2>'),
+    'https://rossi.example/servizi/': shell('Servizi', '<h2>Riparazione caldaie</h2><ul><li>Interveniamo in giornata su caldaie a condensazione di ogni marca.</li></ul><img src="https://rossi.example/foto/caldaia.jpg"><img src="/foto/squadra.jpg">'),
+  };
+  const asked = [];
+  const fetchImpl = async (url) => {
+    asked.push(url);
+    return pages[url] ? new Response(pages[url], { headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('no', { status: 404 });
+  };
+  const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  assert.deepEqual(internalLinks(pages['https://rossi.example/'], 'https://rossi.example/'), ['https://rossi.example/chi-siamo/', 'https://rossi.example/servizi/'], 'pages of the site only: no privacy, old article, file or other site');
+  const home = textOfPage(pages['https://rossi.example/']);
+  assert.equal(home.title, 'Idraulici a Roma dal 1998');
+  assert.equal(home.text, "# Idraulici a Roma dal 1998\nSiamo un'azienda di famiglia: tre generazioni di idraulici al servizio di Roma e provincia.", 'no menu, form, footer, script or "read more"');
+
+  const site = await readClientSite('rossi.example', { fetchImpl, lookup });
+  assert.deepEqual(site.pages.map((p) => new URL(p.url).pathname), ['/', '/chi-siamo/', '/servizi/']);
+  assert.match(site.text, /=== Chi siamo \(\/chi-siamo\/\) ===\n# La nostra storia\nNel 1998 Mario Rossi apre/);
+  assert.equal(site.text.match(/tre generazioni di idraulici/g).length, 1, 'a sentence repeated on another page is kept once');
+  assert.doesNotMatch(site.text, /Titolo senza testo|tutti i diritti|Compila il modulo|non un testo/);
+  assert.match(site.text, /# Riparazione caldaie\nInterveniamo in giornata/);
+  assert.deepEqual(site.images.map((i) => i.url), ['https://rossi.example/foto/squadra.jpg', 'https://rossi.example/foto/caldaia.jpg'], 'each photo once, no logo');
+  assert.ok(site.text.length <= MAX_SITE_TEXT);
+  // Only what is asked for
+  const onlyPhotos = await readClientSite('https://rossi.example/', { texts: false, photos: true, fetchImpl, lookup });
+  assert.equal(onlyPhotos.text, '');
+  assert.equal(onlyPhotos.images.length, 2);
+  assert.equal((await readClientSite('https://rossi.example/', { texts: true, photos: false, fetchImpl, lookup })).images.length, 0);
+  // Never a private address
+  await assert.rejects(readClientSite('http://127.0.0.1/', { fetchImpl }), /./);
+
+  // The prompt: the texts as facts to rewrite, after the instructions of the client; nothing without them
+  const project = { site_name: 'Rossi', language: 'it', phone: '', email: '', address: '', notes: '', website_url: site.url, website_text: site.text };
+  const fields = [{ id: 'about.text', format: 'html', hint: 'presentation', max: 600 }];
+  const prompt = buildPagePrompt({ promptContent: 'Scrivi i testi.', project, services: [], service: null, fields, pageTitle: 'Chi siamo', role: 'about' }).prompt;
+  assert.match(prompt, /=== TEXTS OF THE WEBSITE THE CLIENT ALREADY HAS \(https:\/\/rossi\.example\/\) ===/);
+  assert.match(prompt, /Nel 1998 Mario Rossi apre/);
+  assert.match(prompt, /never copy a sentence as it is/);
+  assert.equal(websiteMaterial(''), '');
+  assert.doesNotMatch(buildPagePrompt({ promptContent: 'Scrivi i testi.', project: { ...project, website_text: '' }, services: [], service: null, fields, pageTitle: 'Chi siamo', role: 'about' }).prompt, /WEBSITE THE CLIENT ALREADY HAS/);
+});

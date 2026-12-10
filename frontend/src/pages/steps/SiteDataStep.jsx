@@ -6,6 +6,7 @@ import { useAutosave } from '../../hooks/useAutosave.js';
 import { useToast } from '../../components/Toast.jsx';
 import { Card, Field, Input, SaveStatus, Select, Textarea, Toggle } from '../../components/ui.jsx';
 import { StepIssues } from '../../components/StepIssues.jsx';
+import { ClientWebsite } from '../../components/ClientWebsite.jsx';
 
 export const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || '').trim());
 export const isPhone = (v) => {
@@ -250,6 +251,7 @@ export default function SiteDataStep({ project, setProject }) {
           </Field>
         </div>
       </Card>
+      <ClientWebsite project={project} setProject={setProject} />
       <Card title={t('Social networks')} description={t('Optional: fill in only the ones the business has. They are shown as icons in the footer of the site (and given to Yoast SEO).')} className="mt-6">
         <div className="grid gap-5 sm:grid-cols-2">
           {SOCIALS.map((s) => (
