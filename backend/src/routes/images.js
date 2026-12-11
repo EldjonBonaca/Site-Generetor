@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { badRequest, mainPlace, notFound, slugify } from '../lib/util.js';
 import { requireOwnProvider } from '../lib/owner.js';
 import { loadContext } from '../generation/plan.js';
+import { prepareExportImages } from '../generation/exporter.js';
 import { createProvider } from '../ai/registry.js';
 import { extractJson, validateValues } from '../ai/json.js';
 import { clientInstructions, CLIENT_SYSTEM, languageName, SYSTEM_PROMPT, technicalInstructions } from '../generation/prompt-builder.js';
@@ -62,6 +63,7 @@ router.post('/projects/:id/images', imageUpload.array('files'), async (req, res)
   }
   touch(project.id);
   if (!created.length) throw badRequest(errors.join(' '));
+  if (created.length) prepareExportImages(req.params.id);
   res.status(201).json({ created, errors, optimized });
 });
 
@@ -106,6 +108,7 @@ router.post('/projects/:id/images/zip', zipUpload.single('file'), async (req, re
     }
     touch(project.id);
     if (!created.length) throw badRequest(small ? 'The images of this zip are too small to be photos.' : [...new Set(errors)].join(' '));
+    if (created.length) prepareExportImages(req.params.id);
     res.status(201).json({ created, errors: [...new Set(errors)], optimized, small, found: files.length });
   } finally {
     if (req.file) fs.rmSync(req.file.path, { force: true });
@@ -226,6 +229,7 @@ router.post('/projects/:id/images/import', async (req, res) => {
   }
   touch(project.id);
   if (!created.length && !small) throw badRequest([...new Set(errors)].join(' ') || 'No image could be downloaded.');
+  if (created.length) prepareExportImages(req.params.id);
   res.status(201).json({ created, errors: [...new Set(errors)], optimized, small });
 });
 

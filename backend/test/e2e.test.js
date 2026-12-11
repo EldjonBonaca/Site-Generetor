@@ -270,7 +270,7 @@ test('full generation flow (English, template, WordPress plugin)', async () => {
   assert.equal(job.error, undefined);
   assert.equal(job.result.pages, 8);
   assert.equal(job.result.download, exp.download);
-  assert.deepEqual(Object.keys(job.result.timings), ['images', 'pages', 'plugin', 'static', 'zip']);
+  assert.deepEqual(Object.keys(job.result.timings), ['images', 'crops', 'pages', 'plugin', 'static', 'zip']);
   assert.ok(job.result.timings.images < exp.timings.images + 1000, 'the photos encoded by the first export are reused');
   assert.equal(exp.posts, 2);
   assert.equal(exp.plugin, 'rossi-idraulica-site.zip');

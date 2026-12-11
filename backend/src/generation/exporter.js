@@ -162,23 +162,50 @@ async function exportImages(ctx, destDir, onProgress = null) {
  * an export started meanwhile waits for it instead of encoding the same photos twice.
  */
 const preparing = new Map();
+const prepareAgain = new Set();
 export function prepareExportImages(projectId) {
   const id = Number(projectId);
-  if (preparing.has(id)) return preparing.get(id);
+  if (preparing.has(id)) {
+    // Photos added while the others are encoded: one more round after this one
+    prepareAgain.add(id);
+    return preparing.get(id);
+  }
   const job = (async () => {
     const ctx = loadContext(id);
     if (!ctx?.images?.length) return;
     const dir = fs.mkdtempSync(path.join(config.tmpDir, 'prepare-'));
     try {
-      await exportImages(ctx, dir);
+      const exported = await exportImages(ctx, dir);
+      // The crops (hero, subheader, sizes of a Template Kit) of the pages of its last generation
+      const gen = get('SELECT output_json FROM generations WHERE project_id = ? ORDER BY id DESC LIMIT 1', id);
+      const pages = exportedPages(ctx, parseJson(gen?.output_json, { pages: [] }));
+      if (pages.length && hasDesign(ctx)) {
+        if (ctx.kit) {
+          await measureDemoImages(ctx.kit);
+          ctx.kit.demoImages = loadDemoImages(ctx.kit.dir);
+          ctx.built = null;
+        }
+        await exportCrops(ctx, pages, exported, dir);
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   })()
     .catch(() => {})
-    .finally(() => preparing.delete(id));
+    .finally(() => {
+      preparing.delete(id);
+      if (prepareAgain.delete(id)) prepareExportImages(id);
+    });
   preparing.set(id, job);
   return job;
+}
+
+/** The pages of a generation that are exported: with content, of the design, of services that still exist. */
+function exportedPages(ctx, output) {
+  return (output.pages || [])
+    .filter((p) => p.status === 'done' || p.fields.some((f) => f.value))
+    .filter((p) => p.role === 'post' || TEMPLATE_ROLES.includes(p.role))
+    .filter((p) => !p.serviceId || ctx.services.some((s) => s.id === p.serviceId));
 }
 
 /**
@@ -226,13 +253,21 @@ export function cropSize(settings, kind) {
  * 1920×1080 / 1920×600), keeping the most interesting part of the photo. The crops are extra
  * files (<name>-hero.webp, <name>-subheader.webp): the gallery and the other sections keep the full photo.
  */
-async function exportCrops(ctx, pages, exported, destDir) {
+async function exportCrops(ctx, pages, exported, destDir, onProgress = null) {
   const needed = new Set();
   for (const page of pages.filter((p) => p.templateId)) {
     const { slots, slotRoles } = analyzePage(ctx, page);
     imageAssignment(ctx, page, slots, slotRoles, exported, needed);
   }
+  let count = 0;
   const crops = await inParallel([...needed], async (key) => {
+    const entry = await one(key);
+    onProgress?.(++count, needed.size);
+    return entry;
+  });
+  for (const entry of crops) if (entry) exported.set(entry[0], entry[1]);
+
+  async function one(key) {
     const [id, kind] = key.split(':');
     const img = ctx.images.find((i) => i.id === Number(id));
     if (!img || img.mime === 'image/svg+xml') return null;
@@ -245,8 +280,7 @@ async function exportCrops(ctx, pages, exported, destDir) {
       encode(sharp(src, { failOn: 'none' }).rotate().resize({ width, height, fit: 'cover', position: sharp.strategy.attention }), ext, ctx.settings.image.quality)
     );
     return [key, { name, url: normalizeBaseUrl(ctx.project.image_base_url) + name, alt: base.alt }];
-  });
-  for (const entry of crops) if (entry) exported.set(entry[0], entry[1]);
+  }
 }
 
 /**
@@ -634,7 +668,7 @@ function pluginInput(ctx, pages, allPages, posts, exported, links, category, ima
 
 /**
  * @param {number} generationId
- * @param {{ onStep?: (step: 'images' | 'pages' | 'plugin' | 'static' | 'zip') => void, onImages?: (done: number, total: number) => void }} opts
+ * @param {{ onStep?: (step: 'images' | 'crops' | 'pages' | 'plugin' | 'static' | 'zip') => void, onImages?: (done: number, total: number) => void }} opts
  *   told when each part starts, and after each photo
  * The result carries `timings` (milliseconds of each part) and `ms` (the whole export).
  */
@@ -688,10 +722,7 @@ export async function exportGeneration(generationId, { onStep, onImages } = {}) 
   }
 
   // Pages whose service was deleted after the generation are skipped
-  const pages = output.pages
-    .filter((p) => p.status === 'done' || p.fields.some((f) => f.value))
-    .filter((p) => p.role === 'post' || TEMPLATE_ROLES.includes(p.role))
-    .filter((p) => !p.serviceId || ctx.services.some((s) => s.id === p.serviceId));
+  const pages = exportedPages(ctx, output);
   if (!pages.length) throw badRequest('Nothing to export: no page has generated content.');
 
   const lang = ctx.project.language;
@@ -706,7 +737,10 @@ export async function exportGeneration(generationId, { onStep, onImages } = {}) 
 
   await preparing.get(ctx.project.id); // photos being encoded ahead: ready in a moment
   const exported = await exportImages(ctx, path.join(outRoot, 'images'), onImages);
-  await exportCrops(ctx, pages, exported, path.join(outRoot, 'images'));
+  // The crops count with the photos: "76 of 76" is not shown while 20 crops are still to make
+  const photos = exported.size;
+  step('crops');
+  await exportCrops(ctx, pages, exported, path.join(outRoot, 'images'), (done, total) => onImages?.(photos + done, photos + total));
   exportKitGraphics(ctx, pages, exported, path.join(outRoot, 'images'));
   const siteIcon = await exportSiteIcon(ctx, exported, path.join(outRoot, 'images'));
   step('pages');

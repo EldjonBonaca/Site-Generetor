@@ -218,7 +218,11 @@ router.post('/generations/:gid/export', async (req, res) => {
     exportJobs.set(g.id, job);
     const mine = job;
     exportGeneration(g.id, { onStep: (step) => (mine.step = step), onImages: (done, total) => (mine.images = { done, total }) })
-      .then((result) => (mine.result = withLinks(g.id, result)))
+      .then((result) => {
+        mine.result = withLinks(g.id, result);
+        // Where the time of an export went (pm2 logs)
+        console.log(`[export] generation ${g.id}: ${result.ms} ms, ${result.images} images`, JSON.stringify(result.timings));
+      })
       .catch((err) => {
         mine.error = err.message || 'Export failed';
         mine.status = err.status || 500;

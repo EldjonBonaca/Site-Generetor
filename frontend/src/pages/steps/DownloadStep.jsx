@@ -176,7 +176,7 @@ export default function DownloadStep({ project, setProject }) {
                 )}
                 {exporting && progress && (
                   <p className="text-sm text-slate-600" role="status">
-                    {progress.step === 'images'
+                    {progress.step === 'images' || progress.step === 'crops'
                       ? progress.images
                         ? t('Preparing the photos: {done} of {total}', progress.images)
                         : t('Preparing the photos…')
