@@ -871,4 +871,11 @@ export default {
   "{n} photo(s) found on the website: choose the ones to add to the project.": "{n} foto trovate sul sito: scegli quelle da aggiungere al progetto.",
   "{n} photo(s) added, {skipped} skipped (too small or not available).": "{n} foto aggiunte, {skipped} saltate (troppo piccole o non disponibili).",
   "{n} photo(s) added to the images of the project.": "{n} foto aggiunte alle immagini del progetto.",
+  "Preparing the photos: {done} of {total}": "Preparazione delle foto: {done} di {total}",
+  "Preparing the photos…": "Preparazione delle foto…",
+  "Building the pages…": "Creazione delle pagine…",
+  "Building the WordPress plugin…": "Creazione del plugin WordPress…",
+  "Building the website in HTML…": "Creazione del sito in HTML…",
+  "Writing the zip…": "Scrittura dello zip…",
+  "{n} s": "{n} s",
 };

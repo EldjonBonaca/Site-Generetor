@@ -22,6 +22,7 @@ export default function DownloadStep({ project, setProject }) {
   const [gens, setGens] = useState(null);
   const [genId, setGenId] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [progress, setProgress] = useState(null); // { step, images: { done, total }, seconds }
 
   useEffect(() => {
     api
@@ -32,6 +33,8 @@ export default function DownloadStep({ project, setProject }) {
         setGenId(usable[0]?.id ?? null);
       })
       .catch((e) => toast(e.message, 'error'));
+    // The photos are encoded while this page is read: the export finds them ready
+    api.post(`/projects/${project.id}/export/prepare`).catch(() => {});
   }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { schedule, status } = useAutosave(async (patch) => {
@@ -56,7 +59,16 @@ export default function DownloadStep({ project, setProject }) {
   const exportZip = async () => {
     setExporting(true);
     try {
-      const r = await api.post(`/generations/${genId}/export`);
+      // The export runs on the server and is asked how far it is: a long one is not cut by a timeout
+      let job = await api.post(`/generations/${genId}/export`, { background: true });
+      while (job.running) {
+        setProgress(job);
+        await new Promise((done) => setTimeout(done, 700));
+        job = await api.get(`/generations/${genId}/export`);
+      }
+      setProgress(null);
+      if (job.error) throw new Error(job.error);
+      const r = job.result;
       // Start the download (attachment: the page stays), then back to the main page
       // A website made with code downloads the static site; a WordPress one the package with the plugin
       if (code && !r.staticDownload) throw new Error(t('The static website could not be built: {error}', { error: (r.staticNotes || []).join(', ') || '?' }));
@@ -71,6 +83,7 @@ export default function DownloadStep({ project, setProject }) {
     } catch (e) {
       toast(e.message, 'error');
       setExporting(false);
+      setProgress(null);
     }
   };
 
@@ -160,6 +173,22 @@ export default function DownloadStep({ project, setProject }) {
                 </Field>
                 {selected && selected.pages_done < selected.page_count && (
                   <Alert kind="warning">{t('Some pages of this generation were not generated: they will be exported with their original text.')}</Alert>
+                )}
+                {exporting && progress && (
+                  <p className="text-sm text-slate-600" role="status">
+                    {progress.step === 'images'
+                      ? progress.images
+                        ? t('Preparing the photos: {done} of {total}', progress.images)
+                        : t('Preparing the photos…')
+                      : progress.step === 'pages'
+                        ? t('Building the pages…')
+                        : progress.step === 'plugin'
+                          ? t('Building the WordPress plugin…')
+                          : progress.step === 'static'
+                            ? t('Building the website in HTML…')
+                            : t('Writing the zip…')}{' '}
+                    <span className="text-slate-400">{t('{n} s', { n: progress.seconds })}</span>
+                  </p>
                 )}
                 <div className="flex flex-wrap gap-2">
                   <Button variant="primary" size="lg" icon={Download} onClick={exportZip} loading={exporting} disabled={!genId || !validUrl}>

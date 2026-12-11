@@ -256,6 +256,22 @@ test('full generation flow (English, template, WordPress plugin)', async () => {
   // 7. Export + inspect
   const exp = await api('POST', `/generations/${gen.id}/export`);
   assert.equal(exp.pages, 8, '5 pages, single post, header, footer');
+  // The same export in the background (what the Download step does): started, asked how far it is, same result;
+  // the photos encoded ahead
+  assert.equal((await api('POST', `/projects/${pid}/export/prepare`)).ok, true);
+  await assert.rejects(api('GET', `/generations/${gen.id}/export`), /404/);
+  let job = await api('POST', `/generations/${gen.id}/export`, { background: true });
+  assert.equal(job.running, true);
+  assert.equal(job.step, 'images');
+  for (let i = 0; i < 400 && job.running; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    job = await api('GET', `/generations/${gen.id}/export`);
+  }
+  assert.equal(job.error, undefined);
+  assert.equal(job.result.pages, 8);
+  assert.equal(job.result.download, exp.download);
+  assert.deepEqual(Object.keys(job.result.timings), ['images', 'pages', 'plugin', 'static', 'zip']);
+  assert.ok(job.result.timings.images < exp.timings.images + 1000, 'the photos encoded by the first export are reused');
   assert.equal(exp.posts, 2);
   assert.equal(exp.plugin, 'rossi-idraulica-site.zip');
   assert.ok(!exp.checks.some((c) => c.level === 'error'), JSON.stringify(exp.checks));

@@ -117,7 +117,7 @@ async function inParallel(items, work) {
  * Returns Map(imageId -> { name, url, alt }); exportCrops() adds the cropped versions to the
  * same map under the key "<imageId>:hero" / "<imageId>:subheader".
  */
-async function exportImages(ctx, destDir) {
+async function exportImages(ctx, destDir, onProgress = null) {
   const { images, settings, project } = ctx;
   const opts = settings.image;
   const baseUrl = normalizeBaseUrl(project.image_base_url);
@@ -126,7 +126,17 @@ async function exportImages(ctx, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
 
   pruneEncodedFiles();
+  let count = 0;
   const done = await inParallel(images, async (img) => {
+    const entry = await one(img);
+    onProgress?.(++count, images.length);
+    return entry;
+  });
+  // In the order of the images, as before
+  for (const entry of done) if (entry) result.set(entry[0], entry[1]);
+  return result;
+
+  async function one(img) {
     const src = path.join(config.storageDir, img.file_path);
     if (!fs.existsSync(src)) return null;
     const name = names.get(img.id);
@@ -143,10 +153,32 @@ async function exportImages(ctx, destDir) {
       });
     }
     return [img.id, { name, url: baseUrl + name, alt: img.alt_text || '' }];
-  });
-  // In the order of the images, as before
-  for (const entry of done) if (entry) result.set(entry[0], entry[1]);
-  return result;
+  }
+}
+
+/**
+ * The photos of a project encoded ahead of its export (in the background, while the AI writes the texts
+ * or while the Download step is open): the export then finds them ready. One job per project at a time;
+ * an export started meanwhile waits for it instead of encoding the same photos twice.
+ */
+const preparing = new Map();
+export function prepareExportImages(projectId) {
+  const id = Number(projectId);
+  if (preparing.has(id)) return preparing.get(id);
+  const job = (async () => {
+    const ctx = loadContext(id);
+    if (!ctx?.images?.length) return;
+    const dir = fs.mkdtempSync(path.join(config.tmpDir, 'prepare-'));
+    try {
+      await exportImages(ctx, dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  })()
+    .catch(() => {})
+    .finally(() => preparing.delete(id));
+  preparing.set(id, job);
+  return job;
 }
 
 /**
@@ -600,7 +632,24 @@ function pluginInput(ctx, pages, allPages, posts, exported, links, category, ima
 // Entry point
 // ---------------------------------------------------------------------------
 
-export async function exportGeneration(generationId) {
+/**
+ * @param {number} generationId
+ * @param {{ onStep?: (step: 'images' | 'pages' | 'plugin' | 'static' | 'zip') => void, onImages?: (done: number, total: number) => void }} opts
+ *   told when each part starts, and after each photo
+ * The result carries `timings` (milliseconds of each part) and `ms` (the whole export).
+ */
+export async function exportGeneration(generationId, { onStep, onImages } = {}) {
+  const started = Date.now();
+  const timings = {};
+  let current = null;
+  let since = started;
+  const step = (name) => {
+    const now = Date.now();
+    if (current) timings[current] = (timings[current] || 0) + now - since;
+    current = name;
+    since = now;
+    if (name) onStep?.(name);
+  };
   const gen = get('SELECT * FROM generations WHERE id = ?', generationId);
   if (!gen) throw new Error('Generation not found');
   const output = parseJson(gen.output_json, { pages: [] });
@@ -630,6 +679,7 @@ export async function exportGeneration(generationId) {
       throw badRequest(`The sections of ${names} changed after this generation: regenerate ${changed.length > 1 ? 'these pages' : 'this page'} (Regenerate page) or run a new generation.`);
     }
   }
+  step('images');
   // Template Kit: size and transparency of the demo images (photos to crop, graphics to keep)
   if (ctx.kit) {
     await measureDemoImages(ctx.kit);
@@ -654,10 +704,12 @@ export async function exportGeneration(generationId) {
   const outRoot = path.join(workDir, folderName);
   fs.mkdirSync(path.join(outRoot, 'templates'), { recursive: true });
 
-  const exported = await exportImages(ctx, path.join(outRoot, 'images'));
+  await preparing.get(ctx.project.id); // photos being encoded ahead: ready in a moment
+  const exported = await exportImages(ctx, path.join(outRoot, 'images'), onImages);
   await exportCrops(ctx, pages, exported, path.join(outRoot, 'images'));
   exportKitGraphics(ctx, pages, exported, path.join(outRoot, 'images'));
   const siteIcon = await exportSiteIcon(ctx, exported, path.join(outRoot, 'images'));
+  step('pages');
   const built = buildPageDocs(ctx, pages, exported, links, output.pages);
   const posts = buildPosts(ctx, pages, exported);
 
@@ -686,6 +738,7 @@ export async function exportGeneration(generationId) {
     })
   );
 
+  step('plugin');
   // WordPress plugin: creates the same site on activation, with the images bundled
   const input = pluginInput(ctx, pages, output.pages, posts, exported, links, category, path.join(outRoot, 'images'));
   const plugin = buildPlugin({ ...input, siteIcon });
@@ -694,6 +747,7 @@ export async function exportGeneration(generationId) {
   fs.mkdirSync(pluginDir, { recursive: true });
   fs.writeFileSync(path.join(pluginDir, plugin.fileName), plugin.buffer);
 
+  step('static');
   // Static website (HTML, CSS, JavaScript): the same site without WordPress, with its images
   let staticFile = null;
   let staticNotes = [];
@@ -713,6 +767,7 @@ export async function exportGeneration(generationId) {
     staticNotes = [`error: ${err.message}`];
   }
 
+  step('zip');
   const menuItems = sitePages.map((p) => ({ title: p.title, url: p.seo.slug ? `/${p.seo.slug}/` : '/' }));
   const checks = runChecks(ctx, built, posts, links, baseUrl, T, input.seoReport);
   const docInfo = { ctx, pages, built, posts, exported, baseUrl, placeholder: baseUrl === PLACEHOLDER_BASE_URL, category, menuItems, pluginFile: plugin.fileName, imageCount: exported.size, oneLineAddress: oneLine(ctx.project.address), siteCss: builtSite(ctx).siteCss || '' };
@@ -731,7 +786,8 @@ export async function exportGeneration(generationId) {
   fs.rmSync(workDir, { recursive: true, force: true });
 
   run(`UPDATE generations SET output_file = ?, updated_at = datetime('now') WHERE id = ?`, zipRel.replace(/\\/g, '/'), gen.id);
-  return { file: zipRel, pages: built.length, posts: posts.length, images: exported.size, plugin: plugin.fileName, static: staticFile, staticNotes, checks };
+  step(null);
+  return { file: zipRel, pages: built.length, posts: posts.length, images: exported.size, plugin: plugin.fileName, static: staticFile, staticNotes, checks, timings, ms: Date.now() - started };
 }
 
 /** Elementor frontend CSS kept with a kit copied from a website (kits/from-site.js: preview.css), for its static site. */

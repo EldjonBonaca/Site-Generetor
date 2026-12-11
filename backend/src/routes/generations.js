@@ -9,7 +9,7 @@ import { loadContext, checkReadiness, siteLinks, hasDesign, designInfo, keyphras
 import { initPages, runGeneration, regenerateField, cancelGeneration, isRunning } from '../generation/runner.js';
 import { sitePromptFor } from '../generation/site-prompt.js';
 import { BUILDER_VERSION } from '../templates/builder.js';
-import { exportGeneration, pluginFile, staticFile } from '../generation/exporter.js';
+import { exportGeneration, prepareExportImages, pluginFile, staticFile } from '../generation/exporter.js';
 import { buildPagePrompt, estimateTokens } from '../generation/prompt-builder.js';
 import { canUseProvider } from '../lib/owner.js';
 import { kitLayoutSignatures } from '../kits/site.js';
@@ -91,6 +91,7 @@ router.post('/projects/:id/generations', (req, res) => {
     JSON.stringify({ pages, links: siteLinks(ctx) })
   );
   runGeneration(lastInsertRowid).catch((e) => console.error('[generation]', e)); // background job
+  prepareExportImages(ctx.project.id); // the photos of the export, encoded while the AI writes
   res.status(202).json(serialize(requireGen(lastInsertRowid)));
 });
 
@@ -183,11 +184,61 @@ router.post('/generations/:gid/pages/:key/fields/regenerate', async (req, res) =
   }
 });
 
+/** The photos of the project are encoded ahead of the export (asked when the Download step opens). */
+router.post('/projects/:id/export/prepare', (req, res) => {
+  if (!get('SELECT id FROM projects WHERE id = ?', req.params.id)) throw notFound('Project');
+  prepareExportImages(req.params.id);
+  res.status(202).json({ ok: true });
+});
+
+const withLinks = (id, result) => ({ ...result, download: `/api/generations/${id}/download`, pluginDownload: `/api/generations/${id}/plugin`, staticDownload: result.static ? `/api/generations/${id}/static` : null });
+
+/** Exports started with { background: true }: generation id -> { running, step, images, started, result, error } */
+const exportJobs = new Map();
+const jobState = (job) => ({
+  running: job.running,
+  step: job.step,
+  images: job.images,
+  seconds: Math.round(((job.ended || Date.now()) - job.started) / 1000),
+  ...(job.result ? { result: job.result } : {}),
+  ...(job.error ? { error: job.error, status: job.status } : {}),
+});
+
+/**
+ * Export. Awaited by default; with { background: true } it starts and answers at once (a long export is
+ * not cut by the timeout of a proxy): its progress and result are read with GET .../export.
+ */
 router.post('/generations/:gid/export', async (req, res) => {
   const g = requireGen(req.params.gid);
   if (isRunning(g.id)) throw badRequest('Wait for the generation to finish.');
-  const result = await exportGeneration(g.id);
-  res.json({ ...result, download: `/api/generations/${g.id}/download`, pluginDownload: `/api/generations/${g.id}/plugin`, staticDownload: result.static ? `/api/generations/${g.id}/static` : null });
+  if (!req.body?.background) return res.json(withLinks(g.id, await exportGeneration(g.id)));
+  let job = exportJobs.get(g.id);
+  if (!job?.running) {
+    job = { running: true, step: 'images', images: null, started: Date.now() };
+    exportJobs.set(g.id, job);
+    const mine = job;
+    exportGeneration(g.id, { onStep: (step) => (mine.step = step), onImages: (done, total) => (mine.images = { done, total }) })
+      .then((result) => (mine.result = withLinks(g.id, result)))
+      .catch((err) => {
+        mine.error = err.message || 'Export failed';
+        mine.status = err.status || 500;
+        if (!err.status) console.error('[export]', err);
+      })
+      .finally(() => {
+        mine.running = false;
+        mine.ended = Date.now();
+        // Kept for the page that waits for it, not for ever
+        setTimeout(() => exportJobs.get(g.id) === mine && exportJobs.delete(g.id), 10 * 60 * 1000).unref();
+      });
+  }
+  res.status(202).json(jobState(job));
+});
+
+router.get('/generations/:gid/export', (req, res) => {
+  const g = requireGen(req.params.gid);
+  const job = exportJobs.get(g.id);
+  if (!job) throw notFound('Export (not started, or the server was restarted: export again)');
+  res.json(jobState(job));
 });
 
 router.get('/generations/:gid/download', (req, res) => {
