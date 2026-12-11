@@ -65,13 +65,23 @@ export function extractZipSafely(zipPath, destDir, depth = 0) {
   return files;
 }
 
+/** Files that are already compressed: deflating them again takes seconds and saves nothing. */
+const COMPRESSED = /\.(webp|jpe?g|png|gif|avif|zip|woff2?|mp4)$/i;
+
+/** Add a file to an AdmZip instance; images and zips are stored as they are (no second compression). */
+export function addToZip(zip, name, data) {
+  const entry = zip.addFile(name, data);
+  if (COMPRESSED.test(name) && data.length) (entry || zip.getEntry(name)).header.method = 0; // STORED
+  return entry;
+}
+
 /** Recursively add a folder to an AdmZip instance under `zipPrefix`. */
 export function addFolderToZip(zip, folder, zipPrefix = '') {
   for (const name of fs.readdirSync(folder)) {
     const full = path.join(folder, name);
     const rel = zipPrefix ? `${zipPrefix}/${name}` : name;
     if (fs.statSync(full).isDirectory()) addFolderToZip(zip, full, rel);
-    else zip.addFile(rel, fs.readFileSync(full));
+    else addToZip(zip, rel, fs.readFileSync(full));
   }
 }
 

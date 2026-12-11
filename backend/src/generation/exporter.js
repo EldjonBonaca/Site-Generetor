@@ -5,11 +5,13 @@
  * Everything is rebuilt from the project template + stored values, so exports are repeatable.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { get, run, parseJson } from '../db/index.js';
 import { config } from '../config.js';
-import { AdmZip, addFolderToZip } from '../lib/zip.js';
+import { AdmZip, addFolderToZip, addToZip } from '../lib/zip.js';
 import { badRequest, slugify, stripHtml } from '../lib/util.js';
 import { exportNames, galleryPool } from '../lib/images.js';
 import { loadContext, analyzePage, builtSite, siteLinks, fallbackLink, servicesCategory, oneLine, pageTitle, pageSlug, hasDesign, TEMPLATE_ROLES, SITE_PAGE_ROLES, DEFAULT_CROP_SIZES } from './plan.js';
@@ -52,6 +54,65 @@ const encode = (pipeline, ext, quality) => {
 };
 
 /**
+ * Encoding a photo (resize, WebP / mozjpeg) takes about a second, so an export of many photos took a
+ * minute, each time. The encoded files are kept (storage/cache/export-images) under a key made of the
+ * source file (path, size, date) and of what is done to it (width, quality, crop): the next export of
+ * the same photos copies them. Files not used for CACHE_DAYS are removed.
+ */
+const CACHE_DAYS = 30;
+const cacheDir = () => path.join(config.storageDir, 'cache', 'export-images');
+
+async function encodedFile(src, ext, how, dest, build) {
+  const stat = fs.statSync(src);
+  const key = crypto.createHash('sha1').update(JSON.stringify([path.resolve(src), stat.size, Math.round(stat.mtimeMs), ext, how])).digest('hex');
+  const cached = path.join(cacheDir(), key + ext);
+  if (fs.existsSync(cached)) {
+    fs.copyFileSync(cached, dest);
+    const now = new Date();
+    fs.utimesSync(cached, now, now); // still in use
+    return;
+  }
+  await build().toFile(dest);
+  try {
+    fs.mkdirSync(cacheDir(), { recursive: true });
+    // Written under another name first: an export running at the same time never reads half a file
+    const tmp = `${cached}.${process.pid}.${Date.now()}.tmp`;
+    fs.copyFileSync(dest, tmp);
+    fs.renameSync(tmp, cached);
+  } catch {
+    // the cache is only a shortcut
+  }
+}
+
+function pruneEncodedFiles() {
+  try {
+    const old = Date.now() - CACHE_DAYS * 86400000;
+    for (const name of fs.readdirSync(cacheDir())) {
+      const file = path.join(cacheDir(), name);
+      if (fs.statSync(file).mtimeMs < old) fs.rmSync(file, { force: true });
+    }
+  } catch {
+    // no cache yet
+  }
+}
+
+/** Run `work` on every item, a few at a time (one per processor, at most 4), keeping the order of the results. */
+async function inParallel(items, work) {
+  const limit = Math.max(1, Math.min(4, os.availableParallelism?.() || os.cpus().length || 1));
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        results[i] = await work(items[i], i);
+      }
+    })
+  );
+  return results;
+}
+
+/**
  * Optimise + rename images into `destDir`.
  * Returns Map(imageId -> { name, url, alt }); exportCrops() adds the cropped versions to the
  * same map under the key "<imageId>:hero" / "<imageId>:subheader".
@@ -64,21 +125,27 @@ async function exportImages(ctx, destDir) {
   const result = new Map();
   fs.mkdirSync(destDir, { recursive: true });
 
-  for (const img of images) {
+  pruneEncodedFiles();
+  const done = await inParallel(images, async (img) => {
     const src = path.join(config.storageDir, img.file_path);
-    if (!fs.existsSync(src)) continue;
+    if (!fs.existsSync(src)) return null;
     const name = names.get(img.id);
     const ext = path.extname(name);
     const dest = path.join(destDir, name);
     if (img.mime === 'image/svg+xml') {
       fs.copyFileSync(src, dest);
     } else {
-      let pipeline = sharp(src, { failOn: 'none' }).rotate();
-      if (opts.maxWidth) pipeline = pipeline.resize({ width: Number(opts.maxWidth), withoutEnlargement: true });
-      await encode(pipeline, ext, opts.quality).toFile(dest);
+      const maxWidth = Number(opts.maxWidth) || 0;
+      await encodedFile(src, ext, { maxWidth, quality: Number(opts.quality) || 82 }, dest, () => {
+        let pipeline = sharp(src, { failOn: 'none' }).rotate();
+        if (maxWidth) pipeline = pipeline.resize({ width: maxWidth, withoutEnlargement: true });
+        return encode(pipeline, ext, opts.quality);
+      });
     }
-    result.set(img.id, { name, url: baseUrl + name, alt: img.alt_text || '' });
-  }
+    return [img.id, { name, url: baseUrl + name, alt: img.alt_text || '' }];
+  });
+  // In the order of the images, as before
+  for (const entry of done) if (entry) result.set(entry[0], entry[1]);
   return result;
 }
 
@@ -133,21 +200,21 @@ async function exportCrops(ctx, pages, exported, destDir) {
     const { slots, slotRoles } = analyzePage(ctx, page);
     imageAssignment(ctx, page, slots, slotRoles, exported, needed);
   }
-  for (const key of needed) {
+  const crops = await inParallel([...needed], async (key) => {
     const [id, kind] = key.split(':');
     const img = ctx.images.find((i) => i.id === Number(id));
-    if (!img || img.mime === 'image/svg+xml') continue;
+    if (!img || img.mime === 'image/svg+xml') return null;
     const src = path.join(config.storageDir, img.file_path);
     const { width, height } = /^\d+x\d+$/.test(kind) ? await demoCropSize(src, kind) : cropSize(ctx.settings, kind);
     const base = exported.get(img.id);
     const ext = path.extname(base.name);
     const name = `${path.basename(base.name, ext)}-${kind}${ext}`;
-    const pipeline = sharp(src, { failOn: 'none' })
-      .rotate()
-      .resize({ width, height, fit: 'cover', position: sharp.strategy.attention });
-    await encode(pipeline, ext, ctx.settings.image.quality).toFile(path.join(destDir, name));
-    exported.set(key, { name, url: normalizeBaseUrl(ctx.project.image_base_url) + name, alt: base.alt });
-  }
+    await encodedFile(src, ext, { crop: [width, height], quality: Number(ctx.settings.image.quality) || 82 }, path.join(destDir, name), () =>
+      encode(sharp(src, { failOn: 'none' }).rotate().resize({ width, height, fit: 'cover', position: sharp.strategy.attention }), ext, ctx.settings.image.quality)
+    );
+    return [key, { name, url: normalizeBaseUrl(ctx.project.image_base_url) + name, alt: base.alt }];
+  });
+  for (const entry of crops) if (entry) exported.set(entry[0], entry[1]);
 }
 
 /**
@@ -636,7 +703,7 @@ export async function exportGeneration(generationId) {
     const staticZip = new AdmZip();
     for (const f of site.files) staticZip.addFile(`${staticName}/${f.path}`, Buffer.from(f.data, 'utf8'));
     const imagesDir = path.join(outRoot, 'images');
-    for (const name of fs.readdirSync(imagesDir)) staticZip.addFile(`${staticName}/assets/img/${name}`, fs.readFileSync(path.join(imagesDir, name)));
+    for (const name of fs.readdirSync(imagesDir)) addToZip(staticZip, `${staticName}/assets/img/${name}`, fs.readFileSync(path.join(imagesDir, name)));
     const staticDir = path.join(config.outputDir, String(gen.id), 'static');
     fs.mkdirSync(staticDir, { recursive: true });
     staticFile = `${staticName}.zip`;

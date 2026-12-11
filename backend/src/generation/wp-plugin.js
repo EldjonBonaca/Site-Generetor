@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { AdmZip } from '../lib/zip.js';
+import { AdmZip, addToZip } from '../lib/zip.js';
 import { mainPlace, slugify } from '../lib/util.js';
 import { builtSite, contactForm, contactMenuItems, whatsappNumber } from './plan.js';
 import { cf7FromTemplate } from '../kits/form-template.js';
@@ -259,7 +259,7 @@ export function buildPlugin({ ctx, pages, templates, posts, images, imagesDir, c
   const hash = crypto.createHash('md5').update(`${project.id}:${slug}`).digest('hex').slice(0, 8);
   const ui = (UI[project.language] || UI.en)(project.site_name);
   const zip = new AdmZip();
-  const add = (rel, data) => zip.addFile(`${slug}/${rel}`, Buffer.isBuffer(data) ? data : Buffer.from(data));
+  const add = (rel, data) => addToZip(zip, `${slug}/${rel}`, Buffer.isBuffer(data) ? data : Buffer.from(data));
   const addDoc = (key, doc) => {
     if (!doc) return null;
     add(`data/elementor/${key}.json`, JSON.stringify(doc));
