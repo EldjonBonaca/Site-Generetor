@@ -663,3 +663,66 @@ test('structure of the inner pages: each template has its own (About, Services, 
   assert.equal(kinds('contact', { contactPage: 'voices' }, DEFAULT_SPEC.sections).at(-1), 'reviews');
   assert.equal(count('contact', { contactPage: 'answers' }, DEFAULT_SPEC.sections), 2, 'neither questions nor guarantees in the template: nothing added');
 });
+
+test('Home sections chosen for the category: the promise of the business and who it works for', async () => {
+  const { buildSite } = await import('../src/templates/builder.js');
+  const { DEFAULT_SPEC, LAYOUTS, OPTIONAL_SECTIONS, sanitizeSpec, sanitizeSections } = await import('../src/templates/spec.js');
+  const { withSuitedSections, sanitizeProfile } = await import('../src/templates/industry.js');
+  const { designPlan, DIRECTIONS } = await import('../src/templates/directions.js');
+  const { technicalInstructions } = await import('../src/templates/generate.js');
+  const site = {
+    lang: 'it', siteName: 'Studio Bianchi', phone: '+39 06 1234 5678', phone2: '', email: 'info@bianchi.it', address: 'Via Roma 1, Roma', copyright: '© Bianchi', hasLogo: true, mapEmbed: false,
+    contactShortcode: '[contact-form-7 id="1"]', menuSlug: 'menu', socials: [],
+    pages: { home: { title: 'Home', url: '/' }, about: { title: 'Chi siamo', url: '/chi-siamo/' }, services: { title: 'Servizi', url: '/servizi/' }, gallery: { title: 'Galleria', url: '/galleria/' }, contact: { title: 'Contatti', url: '/contatti/' } },
+    services: [{ name: 'Consulenza', url: '/consulenza/' }],
+  };
+  assert.ok(OPTIONAL_SECTIONS.includes('manifesto') && OPTIONAL_SECTIONS.includes('audience'));
+  assert.deepEqual(sanitizeSections(['about', 'manifesto', 'features', 'audience', 'services', 'gallery', 'reviews']).slice(1, 4), ['manifesto', 'features', 'audience']);
+  const home = (layout, sections) => buildSite(sanitizeSpec({ ...DEFAULT_SPEC, sections, layout: { ...DEFAULT_SPEC.layout, ...layout } }), site).docs.home;
+  const hints = (doc) => [...doc.marks.values()].map((m) => m.hint || '');
+  const sections = ['about', 'manifesto', 'features', 'audience', 'services', 'gallery', 'reviews'];
+
+  // The promise: one sentence written by the AI, signed with the name of the business (fixed), in three forms
+  for (const manifesto of LAYOUTS.manifesto) {
+    const doc = home({ manifesto }, sections);
+    assert.equal(doc.doc.content.length, 8, manifesto + ': the hero and seven sections');
+    assert.equal(hints(doc).filter((h) => /promise of the business in ONE sentence/.test(h)).length, 1, manifesto);
+    const block = JSON.stringify(doc.doc.content[2]);
+    assert.ok(block.includes('"title":"Studio Bianchi"'), manifesto + ': signed with the business name');
+    assert.equal(/"background_image"/.test(block), manifesto === 'photo', manifesto + ': a photo behind it only in "photo"');
+    assert.equal(/"widgetType":"image"/.test(block), manifesto === 'split', manifesto + ': a photo beside it only in "split"');
+  }
+  // Who we work for: three kinds of customers, each a title and a text
+  for (const audience of LAYOUTS.audience) {
+    const doc = home({ audience }, sections);
+    assert.equal(hints(doc).filter((h) => /kind of customer \d of 3/.test(h)).length, 3, audience);
+    assert.equal((JSON.stringify(doc.doc.content[4]).match(/"widgetType":"icon-box"/g) || []).length, 3, audience);
+  }
+  // A template without them: nothing of them on the Home page, nothing asked to the AI
+  assert.ok(!hints(home({}, DEFAULT_SPEC.sections)).some((h) => /promise of the business in ONE sentence|kind of customer/.test(h)));
+  assert.doesNotMatch(technicalInstructions('Italian', DEFAULT_SPEC.sections), /manifestoText|"audience"/);
+  assert.match(technicalInstructions('Italian', sections), /"manifestoText"[\s\S]*"audience": \[3 ×/);
+
+  // Categories analysed before these sections existed: the ones that suit their name, at their natural place
+  const profile = sanitizeProfile({ business: 'x', sections: ['about', 'stats', 'features', 'cta', 'services', 'gallery', 'reviews'] });
+  const suited = (name) => withSuitedSections(profile, { name }).sections;
+  assert.deepEqual(suited('Avvocati').slice(0, 5), ['about', 'manifesto', 'stats', 'features', 'audience'], 'a law firm: its promise, and who it works for');
+  assert.ok(suited('Ristoranti e pizzerie').includes('manifesto') && !suited('Ristoranti e pizzerie').includes('audience'));
+  assert.ok(suited('Idraulici').includes('audience') && !suited('Idraulici').includes('manifesto'));
+  assert.ok(suited('Categoria sconosciuta').includes('audience'), 'nothing recognised: who we work for');
+  assert.equal(withSuitedSections(null, { name: 'Idraulici' }), null);
+  const analysed = { ...profile, sections: ['about', 'manifesto', 'features', 'services', 'gallery', 'reviews'] };
+  assert.equal(withSuitedSections(analysed, { name: 'Idraulici' }), analysed, 'an analysis that knows them is not changed');
+
+  // The planner gives them to templates of the category, and the templates of a category take different forms of them
+  let seed = 5;
+  const rng = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const saved = [];
+  for (let i = 0; i < 4; i++) {
+    const plan = designPlan(DIRECTIONS[i], saved, rng, withSuitedSections(profile, { name: 'Avvocati' }));
+    saved.push({ style: { ...plan.style, fonts: plan.fonts }, layout: plan.layout, sections: plan.sections });
+  }
+  assert.ok(saved.some((x) => x.sections.includes('manifesto')) && saved.some((x) => x.sections.includes('audience')));
+  assert.equal(new Set(saved.slice(0, 3).map((x) => x.layout.manifesto)).size, 3, 'three templates, three forms of the promise');
+  assert.equal(new Set(saved.map((x) => x.layout.aboutPage)).size, 4, 'four templates, four About pages');
+});

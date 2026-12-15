@@ -721,6 +721,8 @@ const NATURAL_SURFACE = {
   process: () => 'bg',
   faq: () => 'alt',
   highlights: () => 'band',
+  manifesto: (l) => (l.manifesto === 'photo' ? 'band' : 'bg'),
+  audience: (l) => (l.audience === 'rows' ? 'bg' : 'alt'),
 };
 
 /**
@@ -1644,7 +1646,79 @@ function highlights(b) {
 /** Sets of guarantees in a marquee strip: an even number (two equal halves), each half wider than a wide screen. */
 const MARQUEE_COPIES = 6;
 
-const HOME_SECTIONS = { about: aboutTeaser, features, cta, services: featuredServices, gallery: homeGallery, reviews, stats, process: processSteps, faq, highlights };
+/**
+ * The promise of the business in one large sentence, signed with its name, per the manifesto layout:
+ * centered on the page color ("plain"), over a wide photo ("photo"), or beside a tall photo ("split").
+ */
+function manifesto(b, site) {
+  const { copy, layout } = b.spec;
+  const variant = layout.manifesto;
+  const onPhoto = variant === 'photo';
+  const align = variant === 'split' ? 'left' : 'center';
+  // The opening quotation mark, large, in the accent color: a low line so it sits close to the sentence
+  const quote = b.heading('“', { tag: 'div', size: 110, align, color: b.c.secondary, fixed: true });
+  Object.assign(quote.settings, { typography_line_height: px(0.5, 'em') });
+  const sentence = b.heading(copy.manifestoText, {
+    tag: 'p',
+    size: variant === 'split' ? 30 : 34,
+    weight: '500',
+    align,
+    color: onPhoto ? '#FFFFFF' : b.ink.heading,
+    hint: 'the promise of the business in ONE sentence, in the first person plural: what it believes in or guarantees to its customers, concrete and specific to this business; no clichés, no quotation marks, no business name',
+    max: 180,
+    min: 50,
+  });
+  Object.assign(sentence.settings, { typography_line_height: px(1.4, 'em') });
+  const name = b.heading(site.siteName, { tag: 'div', size: 13, weight: '700', upper: true, align, color: onPhoto ? 'rgba(255,255,255,0.86)' : b.ink.kicker, fixed: true });
+  const words = [quote, sentence, b.line(align), name];
+  if (onPhoto) {
+    return b.section([b.box(words, { maxWidth: 900, gap: 22, align: 'center', anim: 0 })], {
+      slot: 'photo',
+      overlay: [rgba(b.c.dark, 0.72), rgba(b.c.dark, 0.88), 180],
+      padY: Math.round(b.pad * 1.35),
+      align: 'center',
+      band: true,
+    });
+  }
+  const bg = surfaceBg(b, 'manifesto', 'bg');
+  if (variant === 'split') {
+    return b.section(
+      [b.box([b.picture('photo', { height: 440, mobileHeight: 260, frame: true })], { width: 40, anim: 0 }), b.box(words, { width: 52, gap: 22, anim: 150 })],
+      { row: true, bg }
+    );
+  }
+  return b.section([b.box(words, { maxWidth: 900, gap: 22, align: 'center', anim: 0 })], { bg, align: 'center', padY: Math.round(b.pad * 1.15) });
+}
+
+/** Icons of the three kinds of customers: a person, a business, a group. */
+const AUDIENCE_ICONS = ['fas fa-user', 'fas fa-briefcase', 'fas fa-users'];
+
+/**
+ * Who the business works for, per the audience layout: three cards ("cards"), or the title in a side
+ * column beside three rows under thin lines ("rows").
+ */
+function audience(b) {
+  const { copy, layout } = b.spec;
+  const parts = {
+    kicker: { value: copy.audienceKicker, hint: 'small label of the section about the kinds of customers the business works for', max: 30 },
+    title: { value: copy.audienceTitle, hint: 'title of the section about the kinds of customers the business works for', max: 60 },
+  };
+  const hints = (i) => ({
+    titleHint: `kind of customer ${i + 1} of 3 this business really works for (1–3 words: e.g. families, companies, condominiums, professionals… the ones typical of this business, each different)`,
+    textHint: `what the business does for customer kind ${i + 1}, in its words (1–2 sentences)`,
+  });
+  if (layout.audience === 'rows') {
+    const rows = copy.audience.map((x, i) =>
+      b.box([b.iconBox(AUDIENCE_ICONS[i], x.title, x.text, { position: 'left', ...hints(i) })], { padding: [26, 0, 26, 0], border: [1, 0, i === copy.audience.length - 1 ? 1 : 0, 0, b.ink.border], anim: i * 120 })
+    );
+    return b.section([b.box([intro(b, parts, { align: 'left' })], { width: 36, tablet: 100 }), b.box(rows, { width: 56, tablet: 100, gap: 0 })], { row: true, align: 'flex-start', bg: surfaceBg(b, 'audience', 'bg') });
+  }
+  const on = surfaceOn(b, 'audience', 'alt');
+  const cards = copy.audience.map((x, i) => b.box([b.iconBox(AUDIENCE_ICONS[i], x.title, x.text, hints(i))], { width: b.columns(3), tablet: 100, card: true, on, pad: 34, anim: i * 120, lift: true }));
+  return b.section([intro(b, parts), b.box(cards, { row: true, gap: 24, align: 'stretch', justify: 'space-between' })], { bg: surfaceBg(b, 'audience', 'alt'), align: 'center', gap: 44 });
+}
+
+const HOME_SECTIONS = { about: aboutTeaser, features, cta, services: featuredServices, gallery: homeGallery, reviews, stats, process: processSteps, faq, highlights, manifesto, audience };
 
 function home(b, site) {
   const layout = b.spec.layout;

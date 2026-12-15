@@ -122,6 +122,8 @@ export function TemplatePreview({ spec, compact = false, className }) {
     process: 'bg',
     faq: 'alt',
     highlights: 'band',
+    manifesto: l.manifesto === 'photo' ? 'band' : 'bg',
+    audience: l.audience === 'rows' ? 'bg' : 'alt',
   };
   const surfaces = {};
   order.reduce((prev, id) => {
@@ -1029,7 +1031,66 @@ export function TemplatePreview({ spec, compact = false, className }) {
         ))}
       </div>
     );
-  const SECTIONS = { about, features: why, cta, services, gallery, reviews, stats, process: processSteps, faq: faqList, highlights: highlightsStrip };
+  // The promise of the business: one large sentence on the page color, over a photo, or beside a tall photo
+  const promise = (light) => (
+    <div className={cx('space-y-1', l.manifesto === 'split' ? 'text-left' : 'mx-auto w-4/5 text-center')}>
+      <p className="text-[20px] leading-[0.5]" style={{ ...head, color: c.secondary }}>
+        “
+      </p>
+      <p className="text-[9px] leading-snug" style={{ ...head, fontWeight: 500, color: light ? '#fff' : ink.heading }}>
+        {copy.manifestoText}
+      </p>
+      <div className={cx('h-0.5 w-5', l.manifesto !== 'split' && 'mx-auto')} style={{ background: c.secondary }} />
+    </div>
+  );
+  const manifestoBlock =
+    l.manifesto === 'photo' ? (
+      <div className="px-4 py-6" style={{ background: `linear-gradient(${c.dark}cc, ${c.dark}ee), linear-gradient(135deg, ${c.primary}, ${c.secondary})` }}>{promise(true)}</div>
+    ) : l.manifesto === 'split' ? (
+      <div className={cx('flex items-center gap-3 px-4', pad)} style={{ background: sbg('manifesto') }}>
+        <div className="h-20 w-2/5 shrink-0" style={{ background: `linear-gradient(135deg, ${c.primary}, ${c.dark})`, borderRadius: st.images === 'square' ? 0 : 4, filter: photoFilter }} />
+        <div className="flex-1">{promise(false)}</div>
+      </div>
+    ) : (
+      <div className={cx('px-4', pad)} style={{ background: sbg('manifesto') }}>
+        {promise(false)}
+      </div>
+    );
+  // Who the business works for: three cards, or the title beside three rows
+  const audienceItem = (x) => (
+    <>
+      <p className="truncate text-[7px]" style={head}>
+        {x.title}
+      </p>
+      <Lines n={2} color={ink.text} />
+    </>
+  );
+  const audienceBlock =
+    l.audience === 'rows' ? (
+      <div className={cx('flex gap-3 px-4', pad)} style={{ background: sbg('audience') }}>
+        <div className="w-1/3">{title(copy.audienceKicker, copy.audienceTitle, { center: false })}</div>
+        <div className="flex-1">
+          {copy.audience.map((x, i) => (
+            <div key={i} className="space-y-0.5 border-t py-1.5 last:border-b" style={{ borderColor: ink.border }}>
+              {audienceItem(x)}
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : (
+      <div className={cx('px-4', pad)} style={{ background: sbg('audience') }}>
+        {title(copy.audienceKicker, copy.audienceTitle)}
+        <div className="mt-2 grid grid-cols-3 gap-1.5">
+          {copy.audience.map((x, i) => (
+            <div key={i} className="space-y-0.5 p-1.5" style={card(son('audience'))}>
+              <div className="mb-1 size-2.5" style={{ background: c.secondary, borderRadius: st.buttons === 'square' ? 0 : 99 }} />
+              {audienceItem(x)}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  const SECTIONS = { about, features: why, cta, services, gallery, reviews, stats, process: processSteps, faq: faqList, highlights: highlightsStrip, manifesto: manifestoBlock, audience: audienceBlock };
   // "edges: all": the colored and photo bands get the hero edge shape towards the plain sections next to them
   const bands = new Set([l.features === 'cards' && 'features', ['banner', 'phone', 'card'].includes(l.cta) && 'cta', band && 'reviews', l.stats === 'band' && 'stats'].filter(Boolean));
   const bandEdges = st.edges === 'all' && l.divider !== 'none';

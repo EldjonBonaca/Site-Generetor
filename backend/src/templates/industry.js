@@ -143,6 +143,32 @@ export async function analyzeCategory(provider, category) {
   throw new AIError('invalid_output', `The AI did not return a usable analysis of the category after ${RETRIES + 1} attempts: ${lastError?.message}`);
 }
 
+/** Home sections added after many categories were analysed: their analysis could not recommend them. */
+const LATER_SECTIONS = ['manifesto', 'audience'];
+/** Kinds of business each of them suits, read in the name and the description of the category (Italian and English). */
+const SUITS = {
+  // A promise in one large sentence: professions and places chosen for trust, taste or care
+  manifesto: /avvoca|legal|notai|architett|interior|design|studio|medic|dentist|odontoiatr|psicolog|fisioter|osteopat|veterinar|ristor|trattor|osteri|pizz|enotec|hotel|b&b|agritur|resort|gioiell|orolog|sartori|atelier|moda|estet|beauty|spa|benessere|parrucch|barb|fotograf|wedding|matrimon|event|fior|consulen|commercial|agenzia|immobil|onoranz|funebr|artigian|falegnam|restaur|cantina|vin/i,
+  // Three kinds of customers: trades and services that work for homes, companies and condominiums
+  audience: /idraul|elettric|impiant|termoidraul|caldai|climatizz|condizion|edil|ristruttur|muratur|imbianc|cartongess|puliz|sanific|disinfest|trasloc|sgomber|trasport|noleggio|autonoleggio|fabbro|serratur|serrament|infiss|vetra|giardin|potatur|antincend|sicurezza|allarm|videosorvegl|ascensor|manutenz|informatic|software|web|marketing|assicur|commercial|consulen|avvoca|legal|amministra|catering|lavander|tipograf|stampa|officin|carrozz|gommist|fotovolta|energi/i,
+};
+
+/**
+ * The profile of a category with the later sections that suit it, when its analysis was made before they
+ * existed (none of them in its sections): by the name and description of the category, "audience" when
+ * nothing matches. Each is put at its natural place: the promise after "about", the customers after
+ * "why choose us". A profile that already has one of them, or no profile, is returned as it is.
+ */
+export function withSuitedSections(profile, category) {
+  if (!profile || !Array.isArray(profile.sections) || profile.sections.some((s) => LATER_SECTIONS.includes(s))) return profile;
+  const label = `${category?.name || ''} ${category?.description || ''}`;
+  const suited = LATER_SECTIONS.filter((id) => SUITS[id].test(label));
+  const sections = [...profile.sections];
+  const after = { manifesto: 'about', audience: 'features' };
+  for (const id of suited.length ? suited : ['audience']) sections.splice(sections.indexOf(after[id]) + 1, 0, id);
+  return { ...profile, sections };
+}
+
 /** Italian description of the profile for the template prompt. */
 export function describeProfile(profile) {
   if (!profile) return '';

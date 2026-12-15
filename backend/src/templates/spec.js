@@ -80,6 +80,11 @@ export const LAYOUTS = {
   highlights: ['strip', 'marquee'],
   // Frequently asked questions: an accordion, or every answer visible in two columns of cards
   faq: ['accordion', 'cards'],
+  // The promise of the business in one large sentence: centered on the page color ("plain"), over a wide
+  // photo ("photo"), or beside a tall photo ("split")
+  manifesto: ['plain', 'photo', 'split'],
+  // Who the business works for: three cards ("cards"), or the title beside three rows under thin lines ("rows")
+  audience: ['cards', 'rows'],
   // --- Structure of the inner pages (the first value is the one every template had) ---
   // Presentation of the About page: two rows text | photo and photo | text ("rows"); the title and the first text
   // above a wide photo, then a photo with a key figure beside the second text ("lead"); the title and a photo
@@ -120,10 +125,12 @@ export function featureCount(layout) {
  *   process     how we work, in 4 steps
  *   faq         frequently asked questions (accordion)
  *   highlights  strip of 4 short guarantees (free estimate, certified staff…)
+ *   manifesto   the promise of the business in one large sentence, signed with its name
+ *   audience    who the business works for: 3 kinds of customers, what it does for each
  * The About page reuses "stats" and "cta" when the template has them.
  */
 export const REQUIRED_SECTIONS = ['about', 'features', 'services', 'gallery', 'reviews'];
-export const OPTIONAL_SECTIONS = ['cta', 'stats', 'process', 'faq', 'highlights'];
+export const OPTIONAL_SECTIONS = ['cta', 'stats', 'process', 'faq', 'highlights', 'manifesto', 'audience'];
 export const DEFAULT_SECTIONS = ['about', 'features', 'cta', 'services', 'gallery', 'reviews'];
 
 /** Order of the Home sections: known ids once each, the required ones always present. */
@@ -217,6 +224,8 @@ export const COPY_KEYS = {
   postCtaTitle: 80, postCtaText: 200, postCtaButton: 30,
   headerButton: 30,
   footerTitle: 80, footerButton: 30,
+  manifestoText: 180,
+  audienceKicker: 40, audienceTitle: 70,
 };
 
 const DEFAULT_COPY = {
@@ -298,6 +307,14 @@ const DEFAULT_COPY = {
   headerButton: 'Contattaci',
   footerTitle: 'Hai un progetto in mente? Parliamone.',
   footerButton: 'Richiedi un preventivo',
+  manifestoText: 'Ogni lavoro porta il nostro nome: per questo lo curiamo come se fosse per casa nostra.',
+  audienceKicker: 'Per chi lavoriamo',
+  audienceTitle: 'Una risposta per ogni esigenza',
+  audience: [
+    { title: 'Privati', text: 'Seguiamo famiglie e singoli con soluzioni su misura e un referente sempre raggiungibile.' },
+    { title: 'Aziende', text: 'Affianchiamo imprese e professionisti con tempi certi e interventi programmati.' },
+    { title: 'Condomìni ed enti', text: 'Collaboriamo con amministratori ed enti per lavori ordinari e straordinari.' },
+  ],
 };
 
 export const DEFAULT_SPEC = Object.freeze({
@@ -384,6 +401,7 @@ export function sanitizeSpec(raw) {
   copy.steps = list(copyIn.steps, 4, (x, i) => ({ title: str(x.title, 50, d.copy.steps[i].title), text: str(x.text, 160, d.copy.steps[i].text) }));
   copy.faq = list(copyIn.faq, 4, (x, i) => ({ q: str(x.q, 120, d.copy.faq[i].q), a: str(x.a, 400, d.copy.faq[i].a) }));
   copy.highlights = list(copyIn.highlights, 4, (x, i) => str(x, 40, d.copy.highlights[i]));
+  copy.audience = list(copyIn.audience, 3, (x, i) => ({ title: str(x.title, 40, d.copy.audience[i].title), text: str(x.text, 160, d.copy.audience[i].text) }));
   copy.heroPhrases = list(copyIn.heroPhrases, 3, (x, i) => str(x, 40, d.copy.heroPhrases[i]));
   copy.aboutPoints = list(copyIn.aboutPoints, 3, (x, i) => str(x, 60, d.copy.aboutPoints[i]));
   // Templates saved before the sections existed: no call to action when its layout was "none"
@@ -530,5 +548,7 @@ export const SECTION_NAMES_IT = {
   process: 'Come lavoriamo (4 passi)',
   faq: 'Domande frequenti',
   highlights: 'Fascia con i punti di garanzia',
+  manifesto: "Frase manifesto: la promessa dell'attività in una frase grande",
+  audience: 'Per chi lavoriamo (3 tipi di clienti)',
 };
 export const describeSections = (sections) => sections.map((x) => SECTION_NAMES_IT[x] || x).join(' · ');

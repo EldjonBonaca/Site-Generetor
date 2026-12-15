@@ -24,12 +24,9 @@ export const HOME_SECTION_LABELS = {
   stats: 'Key figures',
   process: 'How we work',
   faq: 'Frequently asked questions',
-  aboutPage: "About page: presentation",
-  aboutFlow: "About page: sections after it",
-  servicesPage: "Services page: sections",
-  galleryPage: "Gallery page: sections",
-  contactPage: "Contact page: after the form",
   highlights: 'Guarantees strip',
+  manifesto: 'Promise of the business (one large sentence)',
+  audience: 'Who we work for',
 };
 const REQUIRED_SECTIONS = ['about', 'features', 'services', 'gallery', 'reviews'];
 
@@ -103,6 +100,13 @@ export const SECTION_LABELS = {
   process: 'How we work',
   highlights: 'Strip of guarantees',
   faq: 'Frequently asked questions',
+  manifesto: 'Promise of the business',
+  audience: 'Who we work for',
+  aboutPage: "About page: presentation",
+  aboutFlow: "About page: sections after it",
+  servicesPage: "Services page: sections",
+  galleryPage: "Gallery page: sections",
+  contactPage: "Contact page: after the form",
 };
 
 const VARIANT_LABELS = {
@@ -207,6 +211,11 @@ const VARIANT_LABELS = {
   'footerLayout.split': 'Brand and contacts left, menus right',
   'contact.panel': 'Details on a colored panel beside the form',
   'faq.accordion': 'Accordion',
+  'manifesto.plain': 'Centered on the page color',
+  'manifesto.photo': 'Over a wide photo',
+  'manifesto.split': 'Beside a tall photo',
+  'audience.cards': 'Three cards',
+  'audience.rows': 'Title beside three rows',
   'aboutPage.rows': "Two rows: text and photo, photo and text",
   'aboutPage.lead': "Title and text above a wide photo, then a photo with a key figure",
   'aboutPage.columns': "Title and photo in a side column, texts beside, three photos below",

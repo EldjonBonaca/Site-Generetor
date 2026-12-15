@@ -289,7 +289,7 @@ export function pickDirection(existing, { requested, exclude = [], suitable = nu
 }
 
 /** Natural place of each Home section, used to insert the optional ones. */
-const CANONICAL_ORDER = ['highlights', 'about', 'stats', 'features', 'cta', 'services', 'process', 'gallery', 'reviews', 'faq'];
+const CANONICAL_ORDER = ['highlights', 'about', 'manifesto', 'stats', 'features', 'audience', 'cta', 'services', 'process', 'gallery', 'reviews', 'faq'];
 
 /** Home sections: the recommended order with only `optional` among the optional sections. */
 function orderSections(recommended, optional) {
@@ -388,10 +388,10 @@ function varyOrder(order, existing) {
  */
 export const DECISION_WEIGHTS = {
   style: { theme: 3, fill: 2, rhythm: 2, cards: 1.5, images: 1.5, highlight: 1.5, decor: 1.5, photoTone: 2, photoRatio: 1, signature: 1.5, scale: 1, titles: 1, align: 1, buttons: 1, titleCase: 1, spacing: 1, kicker: 0.6, motion: 0.6, hover: 0.6, edges: 0.6, headingWeight: 0.5, uppercase: 0.4 },
-  layout: { hero: 3, heroButtons: 1, heroHeight: 1.5, heroPhrases: 1, header: 2, subheader: 2, services: 2, about: 1.5, features: 1.5, featureCount: 1, testimonials: 1.5, footer: 1, footerCta: 1, footerLayout: 1.5, divider: 1, cta: 1, stats: 1, process: 1, highlights: 0.8, contact: 0.7, faq: 0.7, homeGallery: 1.5, gallery: 0.2, aboutPage: 1.5, aboutFlow: 1, servicesPage: 1, galleryPage: 0.7, contactPage: 0.7 },
+  layout: { hero: 3, heroButtons: 1, heroHeight: 1.5, heroPhrases: 1, header: 2, subheader: 2, services: 2, about: 1.5, features: 1.5, featureCount: 1, testimonials: 1.5, footer: 1, footerCta: 1, footerLayout: 1.5, divider: 1, cta: 1, stats: 1, process: 1, highlights: 0.8, contact: 0.7, faq: 0.7, homeGallery: 1.5, gallery: 0.2, aboutPage: 1.5, aboutFlow: 1, servicesPage: 1, galleryPage: 0.7, contactPage: 0.7, manifesto: 1, audience: 1 },
 };
 /** Layouts of optional Home sections: they only make two templates differ when both have the section. */
-const OPTIONAL_LAYOUTS = ['cta', 'stats', 'process', 'highlights', 'faq'];
+const OPTIONAL_LAYOUTS = ['cta', 'stats', 'process', 'highlights', 'faq', 'manifesto', 'audience'];
 /** Score points (per unit of decision weight) of a choice the industry analysis prefers (one unit of distance = 1000). */
 const PREFER_BONUS = 150;
 /** Score points per unit of distance to the most similar template of the OTHER categories (the library). */
@@ -419,6 +419,13 @@ const PENALTY = {
   // two neighbouring blocks of the same form: a page that reads well comes first)
   usedBlock: 2500,
 };
+/**
+ * Decisions settled before the search, each on the value the category has used least (then the library):
+ * the structure of the inner pages and the forms of the later Home sections. They differ from template
+ * to template by themselves; left to the search, they would only add combinations to try and make it
+ * find fewer templates whose main blocks are all new.
+ */
+const SETTLED_LAYOUTS = ['aboutPage', 'aboutFlow', 'servicesPage', 'galleryPage', 'contactPage', 'manifesto', 'audience'];
 /** The blocks whose form a visitor notices first: each template of a category takes a form of them not used yet. */
 const MAIN_BLOCKS = ['services', 'features', 'about', 'testimonials', 'homeGallery', 'footerLayout', 'header', 'cta'];
 
@@ -532,10 +539,23 @@ export function designPlan(direction, existing, rng = Math.random, profile = nul
     const libPenalty = elsewhere.some((o) => o.screen === cand.screen) ? PENALTY.sameFirstScreenLibrary : 0;
     return nearest * 1000 + libNearest * LIBRARY_DISTANCE + mean * 20 + rarity + suits(cand) - penalty - libPenalty;
   };
+  // The settled decisions: the value least used in the category, among them the one least used in the library
+  const settled = new Map(
+    choices
+      .filter((ch) => ch.group === 'layout' && SETTLED_LAYOUTS.includes(ch.key))
+      .map((ch) => {
+        const inCategory = existing.map((s) => s.layout?.[ch.key]);
+        const min = Math.min(...ch.values.map((v) => countOf(inCategory, v)));
+        return [ch.key, leastUsed(ch.values.filter((v) => countOf(inCategory, v) === min), library.map((s) => s.layout?.[ch.key]), rng)];
+      })
+  );
   let best = null;
   for (let i = 0; i < 400; i++) {
     const cand = { style: {}, layout: {}, radius: rMin + Math.floor(rng() * (rMax - rMin + 1)) };
-    for (const ch of choices) cand[ch.group][ch.key] = i === 0 ? leastUsed(ch.values, existing.map((s) => s[ch.group]?.[ch.key]), rng) : pickRandom(ch.values, rng);
+    for (const ch of choices) {
+      if (ch.group === 'layout' && settled.has(ch.key)) cand.layout[ch.key] = settled.get(ch.key);
+      else cand[ch.group][ch.key] = i === 0 ? leastUsed(ch.values, existing.map((s) => s[ch.group]?.[ch.key]), rng) : pickRandom(ch.values, rng);
+    }
     // The count of strengths the chosen "why choose us" layout really shows (as sanitizeSpec saves it)
     cand.layout.featureCount = String(featureCount(cand.layout));
     Object.assign(cand, { look: effective(cand), shape: homeShape({ layout: cand.layout, sections }), screen: firstScreen(cand), color: colorAmount({ layout: cand.layout, sections }) });

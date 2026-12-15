@@ -900,4 +900,12 @@ export default {
   "Details, form and map": "Recapiti, modulo e mappa",
   "Questions (or guarantees) after the form": "Domande (o garanzie) dopo il modulo",
   "Reviews after the form": "Recensioni dopo il modulo",
+  "Promise of the business (one large sentence)": "Promessa dell'attività (una frase grande)",
+  "Promise of the business": "Promessa dell'attività",
+  "Who we work for": "Per chi lavoriamo",
+  "Centered on the page color": "Centrata sul colore della pagina",
+  "Over a wide photo": "Sopra una foto larga",
+  "Beside a tall photo": "Accanto a una foto verticale",
+  "Three cards": "Tre card",
+  "Title beside three rows": "Titolo accanto a tre righe",
 };

@@ -82,6 +82,8 @@ const SHAPES = {
   stats: (l) => ({ band: 'color-band', inline: 'line', cards: 'card-grid' })[l.stats] || 'color-band',
   process: (l) => ({ timeline: 'line', vertical: 'side-list' })[l.process] || 'card-grid',
   highlights: () => 'color-band',
+  manifesto: (l) => ({ photo: 'photo-band', split: 'media-row' })[l.manifesto] || 'centered',
+  audience: (l) => (l.audience === 'rows' ? 'side-list' : 'card-grid'),
   gallery: (l) => ({ mosaic: 'tiles', strip: 'photo-strip', masonry: 'photo-grid' })[l.homeGallery] || 'carousel',
   faq: (l) => (l.faq === 'cards' ? 'card-grid' : 'accordion'),
 };

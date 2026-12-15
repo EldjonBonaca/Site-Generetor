@@ -15,7 +15,7 @@ import { estimateTokens, languageName } from '../generation/prompt-builder.js';
 import { TEMPLATE_PROMPT } from '../generation/site-prompt.js';
 import { COLOR_KEYS, COPY_KEYS, ICONS, MAX_FEATURES, SECTION_NAMES_IT, sanitizeSpec, similarColor } from './spec.js';
 import { applyPlan, designPlan, pickDirection } from './directions.js';
-import { describeProfile } from './industry.js';
+import { withSuitedSections, describeProfile } from './industry.js';
 
 const RETRIES = 2;
 
@@ -131,12 +131,13 @@ Mention it in the "description".`;
 }
 
 /** Copy keys of optional sections: only asked when the template has the section. */
-const SECTION_COPY = { stats: [], process: ['processKicker', 'processTitle', 'processText'], faq: ['faqKicker', 'faqTitle'] };
+const SECTION_COPY = { stats: [], process: ['processKicker', 'processTitle', 'processText'], faq: ['faqKicker', 'faqTitle'], manifesto: ['manifestoText'], audience: ['audienceKicker', 'audienceTitle'] };
 const SECTION_LISTS = {
   stats: '"stats": [4 × { "value": "short figure, e.g. 20+ or 24h (max 12 chars)", "label": "max 40 chars" }]',
   process: '"steps": [4 × { "title": "max 50 chars", "text": "max 160 chars" }]',
   faq: '"faq": [4 × { "q": "question typical of the customers of the category (max 120 chars)", "a": "answer, max 400 chars" }]',
   highlights: '"highlights": [4 short guarantees typical of the category, max 40 chars each]',
+  audience: '"audience": [3 × { "title": "kind of customer typical of the category (1–3 words), max 40 chars", "text": "what a business of the category does for them, max 160 chars" }]',
 };
 
 export function technicalInstructions(languageLabel, sections = null, signatures = null) {
@@ -176,7 +177,7 @@ Rules:
 - "features": ${MAX_FEATURES} real strengths of a business of this category (short title + concrete explanation), the most important first: the site shows the first 3 to 6 of them, depending on the layout.
 - "heroPhrases": 3 short benefits or services of a business of this category (2–5 words each), shown one after the other under the hero title.
 - "aboutPoints": 3 key points of a business of this category for the "about us" section (3–7 words each, e.g. experience, team, materials).
-- Reviews have no photo of the customer.`;
+- Reviews have no photo of the customer.${!sections || sections.includes('manifesto') ? '\n- "manifestoText": the promise of a business of this category in ONE memorable sentence in the first person plural (what it believes in or guarantees), shown very large on the Home page: concrete, no clichés, no quotation marks.' : ''}`;
 }
 
 const LABELS = { it: '(nessuna)', en: '(none)' };
@@ -236,6 +237,7 @@ export async function generateTemplateSpec(provider, { category, instructions = 
   // Each template of a category takes a design direction not used yet in it: the ones that suit its industry
   // first, then the others; among those the one the templates of the other categories use least
   const direction = pickDirection(existing, { requested, exclude, suitable: profile?.directions, library, rng });
+  profile = withSuitedSections(profile, category);
   const plan = designPlan(direction, existing, rng, profile, library);
   const { prompt, system } = buildTemplatePrompt({ category, instructions, language, direction, plan, existing, avoidColors, profile, library, clientNotes, brandColors: brand });
   // With the brand colors of the user, the colors of the other templates do not count

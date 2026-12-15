@@ -76,7 +76,7 @@ function demoProfile(context) {
     palette: 'Colori solidi e rassicuranti; evitare toni troppo vivaci.',
     imagery: 'Foto reali di lavori, persone al lavoro e dettagli dei materiali.',
     tone: 'professionale e diretto',
-    sections: ['highlights', 'about', 'stats', 'features', 'cta', 'services', 'process', 'gallery', 'reviews', 'faq'],
+    sections: ['highlights', 'about', 'manifesto', 'stats', 'features', 'audience', 'cta', 'services', 'process', 'gallery', 'reviews', 'faq'],
     directions: Array.from({ length: 5 }, (_, i) => directions[(start + i) % directions.length]),
   };
 }
