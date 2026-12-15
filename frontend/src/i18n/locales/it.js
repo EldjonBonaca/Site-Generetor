@@ -908,4 +908,9 @@ export default {
   "Beside a tall photo": "Accanto a una foto verticale",
   "Three cards": "Tre card",
   "Title beside three rows": "Titolo accanto a tre righe",
+  "What to generate": "Cosa generare",
+  "Only for the categories that have too few templates": "Solo per le categorie che hanno pochi template",
+  "New templates for every category, beside the ones it has": "Nuovi template per ogni categoria, accanto a quelli che ha",
+  "{n} new": "{n} nuovi",
+  "{n} new template(s) in {c} categories, in the designs made now (new page structures and Home sections). The ones you have stay. It takes about a minute each; keep this page open.": "{n} nuovi template in {c} categorie, nei design attuali (nuove strutture delle pagine e sezioni della Home). Quelli che hai restano. Serve circa un minuto ciascuno; tieni aperta questa pagina.",
 };

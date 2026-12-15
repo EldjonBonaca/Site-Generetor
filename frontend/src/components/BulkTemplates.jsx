@@ -1,5 +1,6 @@
 /**
- * Templates for every category in one go: each category that has fewer templates than asked gets new ones,
+ * Templates for every category in one go: each category that has fewer templates than asked gets new ones, or
+ * every category gets that many more (new designs beside the ones it has),
  * generated and saved one after the other (the same generation as "Generate template", so each template takes
  * a design direction its category does not have yet, and the one the other categories use least).
  */
@@ -19,6 +20,7 @@ export function BulkTemplates({ open, onClose, categories, onChanged }) {
   const [providers, setProviders] = useState(null);
   const [providerId, setProviderId] = useState('');
   const [perCategory, setPerCategory] = useState('1');
+  const [mode, setMode] = useState('missing'); // 'missing': up to N per category · 'more': N new ones in every category
   const [language, setLanguage] = useState('it');
   const [shared, setShared] = useState(false);
   const [running, setRunning] = useState(false);
@@ -40,7 +42,7 @@ export function BulkTemplates({ open, onClose, categories, onChanged }) {
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const wanted = Number(perCategory);
-  const missing = (categories || []).map((c) => ({ category: c, count: Math.max(0, wanted - c.template_count) })).filter((x) => x.count > 0);
+  const missing = (categories || []).map((c) => ({ category: c, count: mode === 'more' ? wanted : Math.max(0, wanted - c.template_count) })).filter((x) => x.count > 0);
   const total = missing.reduce((n, x) => n + x.count, 0);
 
   const run = async () => {
@@ -108,6 +110,14 @@ export function BulkTemplates({ open, onClose, categories, onChanged }) {
         <p className="text-sm text-slate-600">
           {t('Every category with fewer templates than you ask gets new ones, generated and saved one after the other. Each template takes a design its category does not have yet, and the one the other categories use least.')}
         </p>
+        <Field label={t('What to generate')}>
+          {(id) => (
+            <Select id={id} value={mode} onChange={(e) => setMode(e.target.value)} disabled={running}>
+              <option value="missing">{t('Only for the categories that have too few templates')}</option>
+              <option value="more">{t('New templates for every category, beside the ones it has')}</option>
+            </Select>
+          )}
+        </Field>
         {providers && !providers.length && <Alert kind="warning">{t('Add an AI provider first (Settings → AI Providers).')}</Alert>}
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label={t('AI provider')}>
@@ -126,7 +136,7 @@ export function BulkTemplates({ open, onClose, categories, onChanged }) {
               <Select id={id} value={perCategory} onChange={(e) => setPerCategory(e.target.value)} disabled={running}>
                 {['1', '2', '3', '4', '5'].map((n) => (
                   <option key={n} value={n}>
-                    {t('at least {n}', { n })}
+                    {mode === 'more' ? t('{n} new', { n }) : t('at least {n}', { n })}
                   </option>
                 ))}
               </Select>
@@ -146,7 +156,9 @@ export function BulkTemplates({ open, onClose, categories, onChanged }) {
         {!running && !results.length && (
           <Alert kind={total ? 'info' : 'success'}>
             {total
-              ? t('{c} of {all} categories need templates: {n} template(s) to generate. It takes about a minute each; keep this page open.', { c: missing.length, all: categories?.length || 0, n: total })
+              ? mode === 'more'
+                ? t('{n} new template(s) in {c} categories, in the designs made now (new page structures and Home sections). The ones you have stay. It takes about a minute each; keep this page open.', { c: missing.length, n: total })
+                : t('{c} of {all} categories need templates: {n} template(s) to generate. It takes about a minute each; keep this page open.', { c: missing.length, all: categories?.length || 0, n: total })
               : t('Every category already has at least {n} template(s).', { n: wanted })}
           </Alert>
         )}

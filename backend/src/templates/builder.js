@@ -879,7 +879,7 @@ function features(b) {
   // "split": title and the strengths as a list (thin lines between them) beside a large photo, on the other side than the About photo
   if (layout.features === 'split') {
     const items = shown.map((f, i) =>
-      b.box([b.iconBox(icons[i], f.title, f.text, { position: 'left', ...featureHints(i, n) })], { anim: i * 100, ...(i ? { padding: [22, 0, 0, 0], border: [1, 0, 0, 0, b.ink.border] } : {}) })
+      b.box([b.iconBox(icons[i], f.title, f.text, { position: 'left', ...featureHints(i, n) })], { anim: i * 100, ...(i ? { padding: [22, 0, 0, 0], border: [1, 0, 0, 0, b.ink.border] } : { padding: [0, 0, 0, 0] }) })
     );
     const list = b.box([intro(b, parts, { align: 'left' }), b.box(items, { gap: 22 })], { width: 48, gap: 36 });
     const photo = b.box([b.picture('photo', { height: 600, mobileHeight: 300, frame: true })], { width: 44, anim: 0 });
@@ -2214,6 +2214,11 @@ function finishCss(b) {
   return `html{scroll-behavior:smooth}
 body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
 ::selection{background:${c.primary};color:${c.onPrimary}}
+h1.elementor-heading-title,h2.elementor-heading-title,h3.elementor-heading-title,p.elementor-heading-title{text-wrap:balance}
+.elementor-widget-text-editor p,.elementor-icon-box-description,.elementor-testimonial-content{text-wrap:pretty}${
+    b.st.titleCase === 'upper' ? '' : '\nh1.elementor-heading-title{letter-spacing:-.02em}\nh2.elementor-heading-title{letter-spacing:-.012em}'
+  }
+a:focus-visible,.elementor-button:focus-visible{outline:2px solid ${c.secondary};outline-offset:3px}
 .elementor-button{transition:background-color .3s,color .3s,border-color .3s,transform .3s ${ease},box-shadow .3s}
 ${hover}
 .esg-mesh{background-image:radial-gradient(55% 60% at 10% 15%,${rgba(c.primary, ink.dark ? 0.4 : 0.2)} 0,transparent 70%),radial-gradient(45% 55% at 92% 8%,${rgba(c.secondary, ink.dark ? 0.3 : 0.24)} 0,transparent 70%),radial-gradient(50% 50% at 55% 100%,${rgba(c.accent, ink.dark ? 0.3 : 0.16)} 0,transparent 70%)}
