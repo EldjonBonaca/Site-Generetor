@@ -30,7 +30,7 @@
 import crypto from 'node:crypto';
 import { telHref } from '../lib/util.js';
 import { mapIframe, siteMap } from '../lib/maps.js';
-import { DEFAULT_SECTIONS, featureCount, hueSat, mix, rgba, siteColors, tint } from './spec.js';
+import { DEFAULT_SECTIONS, REQUIRED_SECTIONS, featureCount, hueSat, mix, rgba, siteColors, tint } from './spec.js';
 
 /** Image of a template before a project fills it (never left in an exported site). */
 export const TEMPLATE_IMAGE = 'https://template.invalid/placeholder.jpg';
@@ -1053,7 +1053,7 @@ function reviews(b) {
  * two photos. ("stacked" is built by aboutTeaser: it splits the title from the text.)
  */
 function mediaRow(b, content, o = {}) {
-  const variant = o.imageFirst === undefined ? b.spec.layout.about : o.imageFirst ? 'image-left' : 'image-right';
+  const variant = o.variant || (o.imageFirst === undefined ? b.spec.layout.about : o.imageFirst ? 'image-left' : 'image-right');
   if (variant === 'wide') {
     // The text starts where the photo starts, or is centered above it in a centered template (o.center)
     const txt = b.box(content, { maxWidth: 860, gap: 16, align: o.center ? 'center' : 'stretch' });
@@ -1662,71 +1662,128 @@ function home(b, site) {
   return out;
 }
 
-function about(b, site) {
-  const { copy, layout } = b.spec;
+/**
+ * Sections of an inner page after its own content, in the order of its structure: the required Home
+ * sections always, the optional ones (numbers, how we work, questions, guarantees, call to action) only
+ * when the template has them. Built by the Home builders, so they look as on the Home page.
+ */
+function pageSections(b, site, flow) {
   const sections = b.spec.sections || DEFAULT_SECTIONS;
-  // The two "Chi siamo" rows ("story", "values"), then the sections shared with the Home page
-  const ids = ['story', 'values', ...(sections.includes('stats') ? ['stats'] : []), 'features', ...(sections.includes('cta') ? ['cta'] : []), 'reviews'];
+  return flow.filter((id) => HOME_SECTIONS[id] && (REQUIRED_SECTIONS.includes(id) || sections.includes(id)) && (id !== 'services' || site.services.length));
+}
+
+/** Sections that follow the presentation on the About page, per layout.aboutFlow ("proof": the order every template had). */
+const ABOUT_FLOWS = {
+  proof: ['stats', 'features', 'cta', 'reviews'],
+  voices: ['reviews', 'stats', 'features', 'cta'],
+  method: ['features', 'process', 'stats', 'reviews', 'cta'],
+  gallery: ['stats', 'features', 'gallery', 'reviews', 'cta'],
+};
+
+/**
+ * The presentation of the About page (title, first text, second text, photos) in the structure of the
+ * template (layout.aboutPage): two sections, "story" and "values". No "Our story" / "Our mission" titles.
+ */
+function aboutStory(b) {
+  const { copy } = b.spec;
+  const center = b.st.align === 'center' && b.st.titles !== 'bar';
+  const title = (o = {}) =>
+    b.heading(b.L.about, { bar: b.st.titles === 'bar', hint: `title of the presentation of the business on the About page: starts with "${b.L.about}" and contains the exact focus keyphrase of the page (e.g. "${b.L.about}: …")`, max: 80, ...o });
+  const first = () =>
+    b.text(copy.aboutPageText, {
+      dropcap: true,
+      hint: 'first part of the presentation of the business on the About page: who we are, history and experience (2 paragraphs), WITHOUT sub-titles; the first sentence contains the exact focus keyphrase of the page',
+      max: 1200,
+      min: 300,
+    });
+  const second = () =>
+    b.text(copy.aboutPageText2, {
+      hint: 'second part of the presentation on the About page, after the first one: values, way of working and commitment to the customers (2 paragraphs, may include a short list), WITHOUT sub-titles and without repeating the first part',
+      max: 1200,
+      min: 250,
+    });
+  const storyBg = surfaceBg(b, 'story', 'bg');
+  const valuesBg = surfaceBg(b, 'values', 'alt');
+  const variant = b.spec.layout.aboutPage;
+
+  // "lead": the title and the first text above a wide photo; then a photo with a key figure beside the second text
+  if (variant === 'lead') {
+    const align = center ? 'center' : 'left';
+    return [
+      mediaRow(b, [title({ align }), ...(b.st.titles === 'line' ? [b.line(align)] : []), first()], { variant: 'wide', center, wideHeight: 500, bg: storyBg }),
+      mediaRow(b, [second()], { variant: 'badge', height: 520, bg: valuesBg }),
+    ];
+  }
+  // "columns": the title and a photo in a side column, both texts beside them; then three photos of staggered heights
+  if (variant === 'columns') {
+    const side = b.box([title({ size: 36 }), ...titleLine(b), b.picture('photo', { height: 360, mobileHeight: 240, frame: true })], { width: 36, tablet: 100, gap: 22, anim: 0 });
+    const texts = b.box([first(), second()], { width: 56, tablet: 100, gap: 26, anim: 150 });
+    const photos = [340, 420, 340].map((height, i) =>
+      b.box([b.picture('photo', { height, mobileHeight: 190, wide: true })], { width: 32, tablet: 32, mobile: 48, overflow: true, zoom: true, radius: b.imgRadius, anim: i * 120 })
+    );
+    photos[2].settings.hide_mobile = 'hidden-mobile';
+    return [
+      b.section([side, texts], { row: true, align: 'flex-start', bg: storyBg }),
+      b.section([b.box(photos, { row: true, gap: 18, align: 'center', justify: 'space-between' })], { bg: valuesBg, padY: Math.round(b.pad * 0.8) }),
+    ];
+  }
+  // "collage": two photos overlapping beside the first text; then the second text between two photos
+  if (variant === 'collage') {
+    return [
+      mediaRow(b, [title(), ...titleLine(b), first()], { variant: 'collage', height: 460, bg: storyBg }),
+      mediaRow(b, [second()], { variant: 'triptych', height: 460, bg: valuesBg }),
+    ];
+  }
+  // "rows": text | image, then image | text
+  return [
+    mediaRow(b, [title(), ...titleLine(b), first()], { imageFirst: false, height: 500, bg: storyBg }),
+    mediaRow(b, [second()], { imageFirst: true, height: 500, bg: valuesBg }),
+  ];
+}
+
+function about(b, site) {
+  const { layout } = b.spec;
+  // The presentation ("story", "values"), then the sections shared with the Home page, in the order of the template
+  const tail = pageSections(b, site, ABOUT_FLOWS[layout.aboutFlow] || ABOUT_FLOWS.proof);
+  const ids = ['story', 'values', ...tail];
   const natural = { story: () => 'bg', values: () => 'alt', ...NATURAL_SURFACE };
   planSurfaces(b, ids.map((id) => ({ id, natural: natural[id](layout) })), layout.subheader === 'photo' ? 'band' : 'alt');
-  // "Chi siamo" in two rows: text | image, then image | text (no "Our story" / "Our mission" titles)
-  const out = [
-    subheader(b, site, 'about'),
-    mediaRow(
-      b,
-      [
-        b.heading(b.L.about, { bar: b.st.titles === 'bar', hint: `title of the presentation of the business on the About page: starts with "${b.L.about}" and contains the exact focus keyphrase of the page (e.g. "${b.L.about}: …")`, max: 80 }),
-        ...titleLine(b),
-        b.text(copy.aboutPageText, {
-          dropcap: true,
-          hint: 'first part of the presentation of the business on the About page: who we are, history and experience (2 paragraphs), WITHOUT sub-titles; the first sentence contains the exact focus keyphrase of the page',
-          max: 1200,
-          min: 300,
-        }),
-      ],
-      { imageFirst: false, height: 500, bg: surfaceBg(b, 'story', 'bg') }
-    ),
-    mediaRow(
-      b,
-      [
-        b.text(copy.aboutPageText2, {
-          hint: 'second part of the presentation on the About page, after the first one: values, way of working and commitment to the customers (2 paragraphs, may include a short list), WITHOUT sub-titles and without repeating the first part',
-          max: 1200,
-          min: 250,
-        }),
-      ],
-      { imageFirst: true, height: 500, bg: surfaceBg(b, 'values', 'alt') }
-    ),
-  ];
-  if (sections.includes('stats')) out.push(stats(b));
-  out.push(features(b));
-  if (sections.includes('cta')) out.push(cta(b, site));
-  out.push(reviews(b));
+  const out = [subheader(b, site, 'about'), ...aboutStory(b), ...tail.map((id) => HOME_SECTIONS[id](b, site))];
   sectionLines(b, out, ['subheader', ...ids]);
   bandEdges(b, out);
   return out;
 }
 
+/**
+ * Sections of the Services page, per layout.servicesPage ("services": the grid of every article). The
+ * optional ones are shown when the template has them; the call to action always closes the page.
+ */
+const SERVICES_PAGES = {
+  grid: ['services', 'process'],
+  guided: ['services', 'process', 'features', 'faq'],
+  trust: ['highlights', 'services', 'stats', 'reviews'],
+};
+
 function services(b, site) {
   const { layout } = b.spec;
-  // After the cards: how we work (when the template has it), then the call to action in the style of the template
-  const ids = ['services', ...((b.spec.sections || DEFAULT_SECTIONS).includes('process') ? ['process'] : []), 'cta'];
+  const sections = b.spec.sections || DEFAULT_SECTIONS;
+  const flow = SERVICES_PAGES[layout.servicesPage] || SERVICES_PAGES.grid;
+  const ids = [...flow.filter((id) => id === 'services' || REQUIRED_SECTIONS.includes(id) || sections.includes(id)), 'cta'];
   planSurfaces(b, ids.map((id) => ({ id, natural: NATURAL_SURFACE[id](layout) })), layout.subheader === 'photo' ? 'band' : 'alt');
   const boxed = surface(b, 'services', 'bg') === 'alt';
   const bg = boxed ? b.ink.alt : b.ink.bg;
-  const out = [subheader(b, site, 'services', bg)];
-  if (site.services.length) {
-    out.push(
-      b.section(
-        // Every article of the site (the ones added later in WordPress too)
-        [postsGrid(b, { count: 99, columns: 3, on: boxed ? 'alt' : 'base' })],
-        { bg }
-      )
-    );
+  // The banner stands out from the section under it: the grid, or the band of guarantees
+  const out = [subheader(b, site, 'services', ids[0] === 'services' ? bg : b.ink.bg)];
+  const shown = ['subheader'];
+  for (const id of ids) {
+    if (id === 'services') {
+      if (!site.services.length) continue;
+      // Every article of the site (the ones added later in WordPress too)
+      out.push(b.section([postsGrid(b, { count: 99, columns: 3, on: boxed ? 'alt' : 'base' })], { bg }));
+    } else out.push(HOME_SECTIONS[id](b, site));
+    shown.push(id);
   }
-  if (ids.includes('process')) out.push(processSteps(b));
-  out.push(cta(b, site));
-  sectionLines(b, out, ['subheader', ...ids.slice(site.services.length ? 0 : 1)]);
+  sectionLines(b, out, shown);
   bandEdges(b, out);
   return out;
 }
@@ -1744,10 +1801,28 @@ function gallery(b, site) {
     image_border_radius: corners(b.imgRadius),
   });
   b.mark(el, 'wp_gallery', { slot: 'gallery' });
-  const out = [subheader(b, site, 'gallery'), b.section([el], { bg: b.ink.bg }), cta(b, site)];
+  // "grid": the photos, then the call to action (as every template had)
+  const flow = GALLERY_PAGES[b.spec.layout.galleryPage];
+  if (!flow) {
+    const out = [subheader(b, site, 'gallery'), b.section([el], { bg: b.ink.bg }), cta(b, site)];
+    bandEdges(b, out);
+    return out;
+  }
+  const sections = b.spec.sections || DEFAULT_SECTIONS;
+  const ids = [...flow.filter((id) => id === 'photos' || REQUIRED_SECTIONS.includes(id) || sections.includes(id)), 'cta'];
+  const natural = { photos: () => 'bg', ...NATURAL_SURFACE };
+  planSurfaces(b, ids.map((id) => ({ id, natural: natural[id](b.spec.layout) })), b.spec.layout.subheader === 'photo' ? 'band' : 'alt');
+  const out = [subheader(b, site, 'gallery'), ...ids.map((id) => (id === 'photos' ? b.section([el], { bg: b.ink.bg }) : HOME_SECTIONS[id](b, site)))];
+  sectionLines(b, out, ['subheader', ...ids]);
   bandEdges(b, out);
   return out;
 }
+
+/** Sections of the Gallery page around its photos, per layout.galleryPage (optional ones when the template has them). */
+const GALLERY_PAGES = {
+  voices: ['photos', 'reviews'],
+  proof: ['highlights', 'photos', 'stats'],
+};
 
 // The second phone number (optional) follows the first one
 function contactItems(site) {
@@ -1843,6 +1918,16 @@ function contact(b, site) {
         align: 'flex-start',
       })
     );
+  }
+  // After the form, per layout.contactPage: the questions (the guarantees when the template has no questions), or the reviews
+  const sections = b.spec.sections || DEFAULT_SECTIONS;
+  const extra = { answers: sections.includes('faq') ? 'faq' : sections.includes('highlights') ? 'highlights' : null, voices: 'reviews' }[layout.contactPage];
+  if (extra) {
+    // The form stands on the tinted color: the section after it does not repeat it
+    planSurfaces(b, [{ id: extra, natural: NATURAL_SURFACE[extra](layout) }], 'alt');
+    if (b.surfaces[extra] === 'alt') b.surfaces[extra] = 'bg';
+    out.push(HOME_SECTIONS[extra](b, site));
+    bandEdges(b, out);
   }
   // The map: the listing of the Google Business Profile of the site, else its address (lib/maps.js)
   const map = site.map || siteMap({ address: site.address });

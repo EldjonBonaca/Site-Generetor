@@ -80,6 +80,25 @@ export const LAYOUTS = {
   highlights: ['strip', 'marquee'],
   // Frequently asked questions: an accordion, or every answer visible in two columns of cards
   faq: ['accordion', 'cards'],
+  // --- Structure of the inner pages (the first value is the one every template had) ---
+  // Presentation of the About page: two rows text | photo and photo | text ("rows"); the title and the first text
+  // above a wide photo, then a photo with a key figure beside the second text ("lead"); the title and a photo
+  // in a side column beside both texts, then three photos ("columns"); a collage of two photos beside the
+  // first text, then the second text between two photos ("collage")
+  aboutPage: ['rows', 'lead', 'columns', 'collage'],
+  // What follows the presentation on the About page (sections the template has, texts of the Home page where shared):
+  // numbers, strengths, call to action, reviews ("proof"); the reviews first ("voices"); strengths, how we work,
+  // numbers, reviews ("method"); numbers, strengths, photos, reviews ("gallery"). All but "proof" end with the call to action
+  aboutFlow: ['proof', 'voices', 'method', 'gallery'],
+  // Services page: the articles, how we work, call to action ("grid"); the articles, how we work, why choose us,
+  // questions ("guided"); the guarantees, the articles, numbers, reviews ("trust")
+  servicesPage: ['grid', 'guided', 'trust'],
+  // Gallery page: the photos and the call to action ("grid"); the reviews after the photos ("voices"); the
+  // guarantees before the photos and the numbers after them ("proof")
+  galleryPage: ['grid', 'voices', 'proof'],
+  // Contact page: details, form, map ("form"); the questions (or the guarantees) after the form ("answers");
+  // the reviews after the form ("voices")
+  contactPage: ['form', 'answers', 'voices'],
 };
 
 /** Strengths a template holds, most important first: "why choose us" shows the first featureCount() of them. */

@@ -388,7 +388,7 @@ function varyOrder(order, existing) {
  */
 export const DECISION_WEIGHTS = {
   style: { theme: 3, fill: 2, rhythm: 2, cards: 1.5, images: 1.5, highlight: 1.5, decor: 1.5, photoTone: 2, photoRatio: 1, signature: 1.5, scale: 1, titles: 1, align: 1, buttons: 1, titleCase: 1, spacing: 1, kicker: 0.6, motion: 0.6, hover: 0.6, edges: 0.6, headingWeight: 0.5, uppercase: 0.4 },
-  layout: { hero: 3, heroButtons: 1, heroHeight: 1.5, heroPhrases: 1, header: 2, subheader: 2, services: 2, about: 1.5, features: 1.5, featureCount: 1, testimonials: 1.5, footer: 1, footerCta: 1, footerLayout: 1.5, divider: 1, cta: 1, stats: 1, process: 1, highlights: 0.8, contact: 0.7, faq: 0.7, homeGallery: 1.5, gallery: 0.2 },
+  layout: { hero: 3, heroButtons: 1, heroHeight: 1.5, heroPhrases: 1, header: 2, subheader: 2, services: 2, about: 1.5, features: 1.5, featureCount: 1, testimonials: 1.5, footer: 1, footerCta: 1, footerLayout: 1.5, divider: 1, cta: 1, stats: 1, process: 1, highlights: 0.8, contact: 0.7, faq: 0.7, homeGallery: 1.5, gallery: 0.2, aboutPage: 1.5, aboutFlow: 1, servicesPage: 1, galleryPage: 0.7, contactPage: 0.7 },
 };
 /** Layouts of optional Home sections: they only make two templates differ when both have the section. */
 const OPTIONAL_LAYOUTS = ['cta', 'stats', 'process', 'highlights', 'faq'];

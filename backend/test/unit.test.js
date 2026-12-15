@@ -605,3 +605,61 @@ test('existing website of the client: texts of its main pages (without menus, fo
   assert.equal(websiteMaterial(''), '');
   assert.doesNotMatch(buildPagePrompt({ promptContent: 'Scrivi i testi.', project: { ...project, website_text: '' }, services: [], service: null, fields, pageTitle: 'Chi siamo', role: 'about' }).prompt, /WEBSITE THE CLIENT ALREADY HAS/);
 });
+
+test('structure of the inner pages: each template has its own (About, Services, Gallery, Contact), saved templates keep theirs', async () => {
+  const { buildSite } = await import('../src/templates/builder.js');
+  const { DEFAULT_SPEC, LAYOUTS, sanitizeSpec } = await import('../src/templates/spec.js');
+  const site = {
+    lang: 'it', siteName: 'Rossi', phone: '+39 06 1234 5678', phone2: '', email: 'info@rossi.it', address: 'Via Roma 1, Roma', copyright: '© Rossi', hasLogo: true, mapEmbed: false,
+    contactShortcode: '[contact-form-7 id="1"]', menuSlug: 'menu', socials: [],
+    pages: { home: { title: 'Home', url: '/' }, about: { title: 'Chi siamo', url: '/chi-siamo/' }, services: { title: 'Servizi', url: '/servizi/' }, gallery: { title: 'Galleria', url: '/galleria/' }, contact: { title: 'Contatti', url: '/contatti/' } },
+    services: [{ name: 'Caldaie', url: '/caldaie/' }, { name: 'Bagni', url: '/bagni/' }],
+  };
+  const all = ['about', 'stats', 'features', 'services', 'process', 'gallery', 'reviews', 'faq', 'highlights', 'cta'];
+  const page = (role, layout, sections = all) => buildSite(sanitizeSpec({ ...DEFAULT_SPEC, sections, layout: { ...DEFAULT_SPEC.layout, ...layout } }), site).docs[role];
+  // What a section is, from its widgets
+  const kind = (section) => {
+    const json = JSON.stringify(section);
+    const has = (w) => json.includes('"widgetType":"' + w + '"');
+    if (has('testimonial')) return 'reviews';
+    if (has('counter') || /"stat\d\.value"/.test(json)) return 'stats';
+    if (has('image-gallery')) return 'photos';
+    if (has('shortcode')) return 'form';
+    if (has('accordion') || has('toggle')) return 'faq';
+    return 'other';
+  };
+  const kinds = (role, layout, sections) => page(role, layout, sections).doc.content.map(kind);
+  const count = (role, layout, sections) => page(role, layout, sections).doc.content.length;
+
+  // A template saved before these structures has none of the keys: it gets the first value of each, the pages it always had
+  const old = sanitizeSpec({ ...DEFAULT_SPEC, layout: { hero: 'center' } }).layout;
+  assert.deepEqual([old.aboutPage, old.aboutFlow, old.servicesPage, old.galleryPage, old.contactPage], ['rows', 'proof', 'grid', 'grid', 'form']);
+  assert.equal(count('services', {}, DEFAULT_SPEC.sections), 3, 'banner, services, call to action');
+  assert.equal(count('gallery', {}, DEFAULT_SPEC.sections), 3, 'banner, photos, call to action');
+  assert.equal(count('contact', {}, DEFAULT_SPEC.sections), 2, 'banner, details + form');
+
+  // About: every presentation holds the same two texts and the title, in another arrangement
+  const texts = (doc) => [...doc.marks.values()].filter((m) => /presentation/.test(m.hint || '')).length;
+  const shapes = new Set();
+  for (const aboutPage of LAYOUTS.aboutPage) {
+    const doc = page('about', { aboutPage });
+    assert.equal(texts(doc), 3, aboutPage + ': title, first text, second text');
+    shapes.add(JSON.stringify(doc.doc.content.slice(1, 3).map((s) => [s.settings.flex_direction, s.elements.length, (JSON.stringify(s).match(/"widgetType":"image"/g) || []).length])));
+  }
+  assert.equal(shapes.size, LAYOUTS.aboutPage.length, 'four different arrangements');
+  // ...and what follows it
+  assert.equal(kinds('about', { aboutFlow: 'voices' })[3], 'reviews', 'the reviews first');
+  assert.equal(kinds('about', { aboutFlow: 'proof' }).at(-1), 'reviews');
+  assert.ok(count('about', { aboutFlow: 'method' }) > count('about', { aboutFlow: 'proof' }), 'how we work is added');
+  assert.equal(count('about', { aboutFlow: 'method' }, DEFAULT_SPEC.sections), count('about', { aboutFlow: 'proof' }, DEFAULT_SPEC.sections), 'only sections the template has');
+
+  // Services, Gallery, Contact
+  assert.ok(kinds('services', { servicesPage: 'trust' }).includes('reviews'));
+  assert.ok(kinds('services', { servicesPage: 'guided' }).includes('faq'));
+  assert.ok(!kinds('services', { servicesPage: 'guided' }, DEFAULT_SPEC.sections).includes('faq'), 'no questions in a template without them');
+  assert.deepEqual(kinds('gallery', { galleryPage: 'voices' }).slice(1, 3), ['photos', 'reviews']);
+  assert.equal(kinds('gallery', { galleryPage: 'proof' })[2], 'photos', 'the guarantees come before the photos');
+  assert.equal(kinds('contact', { contactPage: 'answers' }).at(-1), 'faq');
+  assert.equal(kinds('contact', { contactPage: 'voices' }, DEFAULT_SPEC.sections).at(-1), 'reviews');
+  assert.equal(count('contact', { contactPage: 'answers' }, DEFAULT_SPEC.sections), 2, 'neither questions nor guarantees in the template: nothing added');
+});
